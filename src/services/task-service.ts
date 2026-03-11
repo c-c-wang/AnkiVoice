@@ -1,4 +1,5 @@
-import { mkdirSync, existsSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
+import { unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   findNotes,
@@ -10,12 +11,21 @@ import {
 } from './anki-service'
 import { loadConfig } from './config-service'
 import { resolveProjectPath } from '../lib/paths'
-import { resolveVoiceSelection, switchGptSovitsWeights, synthesizeSpeechToFile } from './gpt-sovits-service'
+import { scanGptSovitsLibrary, switchGptSovitsWeights, synthesizeSpeechToFile } from './gpt-sovits-service'
 import { writeLog } from './log-service'
-import type { GenerationPlan, GenerationTaskItem, GenerationTaskState } from '../types/task'
+import type { CharacterLibraryItem, ModelBundleItem, ReferenceAudioItem } from '../types/gpt-sovits'
+import type { GenerationPlan, GenerationPlanGroup, GenerationTaskItem, GenerationTaskState } from '../types/task'
 
 const TMP_DIRECTORY = resolveProjectPath('tmp')
 const MAX_JLPT_EXAMPLES = 24
+const NOTE_FETCH_PADDING = 10
+
+interface ExecutionGroup {
+  groupKey: string
+  character: CharacterLibraryItem
+  model: ModelBundleItem | null
+  items: GenerationTaskItem[]
+}
 
 let currentTask: GenerationTaskState = {
   id: 'idle',
@@ -44,24 +54,6 @@ const cleanSourceText = (value: string) =>
     .replace(/[‘’]/g, "'")
     .replace(/\s+/g, ' ')
     .trim()
-
-const createTaskItem = (note: AnkiNoteInfo, sourceField: string, targetField: string): GenerationTaskItem | null => {
-  const sourceValue = note.fields[sourceField]?.value || ''
-  const targetValue = note.fields[targetField]?.value?.trim() || ''
-  const text = cleanSourceText(sourceValue)
-
-  if (!text) {
-    return null
-  }
-
-  return {
-    noteId: note.noteId,
-    noteType: note.modelName,
-    sourceField,
-    targetField,
-    text: `${text}|||${targetValue}`
-  }
-}
 
 const shouldSkipItem = (targetValue: string, overwriteExistingAudio: boolean) => Boolean(targetValue) && !overwriteExistingAudio
 
@@ -140,12 +132,189 @@ const detectMode = (notes: AnkiNoteInfo[], selectedNoteType: string, greenBookSo
   return 'jlpt' as const
 }
 
-export const getCurrentTask = () => currentTask
+const setTaskState = (patch: Partial<GenerationTaskState>) => {
+  currentTask = {
+    ...currentTask,
+    ...patch
+  }
+}
 
-export const buildGenerationPlan = async (limit = 5): Promise<GenerationPlan> => {
-  const config = await loadConfig()
-  const noteIds = await findNotes({ deck: config.anki.selectedDeck, noteType: config.anki.selectedNoteType, url: config.anki.ankiConnectUrl })
-  const notes = await getNotesInfo(noteIds.slice(0, Math.max(limit * 2, 20)), config.anki.ankiConnectUrl)
+const randomPick = <T>(items: T[]) => items[Math.floor(Math.random() * items.length)]
+
+const weightedPick = <T>(items: T[], getWeight: (item: T) => number) => {
+  const weights = items.map((item) => Math.max(0, getWeight(item)))
+  const total = weights.reduce((sum, value) => sum + value, 0)
+
+  if (total <= 0) {
+    return randomPick(items)
+  }
+
+  let threshold = Math.random() * total
+  for (let index = 0; index < items.length; index += 1) {
+    threshold -= weights[index]
+    if (threshold <= 0) {
+      return items[index]
+    }
+  }
+
+  return items[items.length - 1]
+}
+
+const flattenCharacters = (library: Awaited<ReturnType<typeof scanGptSovitsLibrary>>) =>
+  library.languages.flatMap((language) => language.series.flatMap((series) => series.characters))
+
+const filterCharacterCandidates = (
+  library: Awaited<ReturnType<typeof scanGptSovitsLibrary>>,
+  config: Awaited<ReturnType<typeof loadConfig>>
+) => {
+  const { selectedLanguage, selectedSeries, selectedCharacter, selectedModel } = config.voiceLibrary
+  let candidates = flattenCharacters(library).filter((character) => {
+    if (selectedLanguage && character.language !== selectedLanguage) {
+      return false
+    }
+
+    if (selectedSeries && character.series !== selectedSeries) {
+      return false
+    }
+
+    return true
+  })
+
+  candidates = candidates.filter((character) => character.referenceAudios.length > 0)
+
+  if (!config.gptSovits.randomModelEnabled) {
+    if (selectedModel) {
+      const modelOwner = candidates.find((character) => character.models.some((model) => model.key === selectedModel))
+      if (modelOwner) {
+        return [modelOwner]
+      }
+    }
+
+    if (selectedCharacter) {
+      const named = candidates.filter((character) => character.name === selectedCharacter)
+      if (named.length > 0) {
+        return named
+      }
+    }
+  }
+
+  return candidates
+}
+
+const getCharacterWeight = (config: Awaited<ReturnType<typeof loadConfig>>, characterKey: string) => {
+  const value = config.voiceLibrary.characterWeights?.[characterKey]
+  return typeof value === 'number' && Number.isFinite(value) ? value : 1
+}
+
+const pickModelForCharacter = (
+  character: CharacterLibraryItem,
+  config: Awaited<ReturnType<typeof loadConfig>>
+): ModelBundleItem | null => {
+  const weightedCandidates = character.models.filter((model) => Boolean(model.ckptPath || model.pthPath))
+  const candidates = weightedCandidates.length > 0 ? weightedCandidates : character.models
+
+  if (candidates.length === 0) {
+    return null
+  }
+
+  if (!config.gptSovits.randomModelEnabled) {
+    return candidates.find((model) => model.key === config.voiceLibrary.selectedModel) || candidates[0]
+  }
+
+  return randomPick(candidates)
+}
+
+const pickReferenceForCharacter = (
+  character: CharacterLibraryItem,
+  config: Awaited<ReturnType<typeof loadConfig>>
+): ReferenceAudioItem | null => {
+  if (character.referenceAudios.length === 0) {
+    return null
+  }
+
+  const desiredEmotion = config.voiceLibrary.selectedEmotion || config.gptSovits.referenceAudioEmotion || 'neutral'
+  const matchingEmotion = character.referenceAudios.filter((item) => item.emotion === desiredEmotion)
+  const candidates = matchingEmotion.length > 0 ? matchingEmotion : character.referenceAudios
+
+  if (!config.gptSovits.randomReferenceEnabled) {
+    return (
+      candidates.find((item) => item.key === config.voiceLibrary.selectedReferenceAudio) ||
+      character.referenceAudios.find((item) => item.key === config.voiceLibrary.selectedReferenceAudio) ||
+      candidates[0]
+    )
+  }
+
+  return randomPick(candidates)
+}
+
+const assignVoices = async (items: GenerationTaskItem[], config: Awaited<ReturnType<typeof loadConfig>>) => {
+  const library = await scanGptSovitsLibrary(config.gptSovits.rootDir)
+  const candidates = filterCharacterCandidates(library, config)
+
+  if (candidates.length === 0) {
+    throw new Error('当前筛选条件下没有可用角色，请先在模型库页面选择可用语言/作品/角色。')
+  }
+
+  const groups = new Map<string, ExecutionGroup>()
+
+  for (const item of items) {
+    const character = config.gptSovits.randomModelEnabled
+      ? weightedPick(candidates, (candidate) => getCharacterWeight(config, candidate.key))
+      : candidates[0]
+
+    const model = pickModelForCharacter(character, config)
+    const reference = pickReferenceForCharacter(character, config)
+
+    if (!reference) {
+      throw new Error(`角色 ${character.name} 没有可用参考音频。`)
+    }
+
+    item.assignedCharacterKey = character.key
+    item.assignedCharacterName = character.name
+    item.assignedModelKey = model?.key || ''
+    item.assignedModelName = model?.displayName || character.name
+    item.assignedReferenceKey = reference.key
+    item.assignedReferenceName = reference.displayName
+    item.assignedEmotion = reference.emotion
+
+    const groupKey = `${character.key}::${model?.key || 'no-model'}`
+    const existingGroup = groups.get(groupKey)
+    if (existingGroup) {
+      existingGroup.items.push(item)
+      continue
+    }
+
+    groups.set(groupKey, {
+      groupKey,
+      character,
+      model,
+      items: [item]
+    })
+  }
+
+  return {
+    library,
+    groups: [...groups.values()]
+  }
+}
+
+const createPlanGroups = (groups: ExecutionGroup[]): GenerationPlanGroup[] =>
+  groups.map((group) => ({
+    groupKey: group.groupKey,
+    characterKey: group.character.key,
+    characterName: group.character.name,
+    modelKey: group.model?.key || '',
+    modelName: group.model?.displayName || group.character.name,
+    itemCount: group.items.length
+  }))
+
+const buildRawItems = async (limit: number, config: Awaited<ReturnType<typeof loadConfig>>) => {
+  const noteIds = await findNotes({
+    deck: config.anki.selectedDeck,
+    noteType: config.anki.selectedNoteType,
+    url: config.anki.ankiConnectUrl
+  })
+  const notes = await getNotesInfo(noteIds.slice(0, Math.max(limit * NOTE_FETCH_PADDING, 40)), config.anki.ankiConnectUrl)
   const mode = detectMode(notes, config.anki.selectedNoteType, config.anki.greenBookSourceField)
   const items: GenerationTaskItem[] = []
   let skippedItems = 0
@@ -170,20 +339,46 @@ export const buildGenerationPlan = async (limit = 5): Promise<GenerationPlan> =>
   }
 
   return {
-    deck: config.anki.selectedDeck,
-    noteType: config.anki.selectedNoteType,
     mode,
-    totalItems: items.length,
-    skippedItems,
-    items
+    items,
+    skippedItems
   }
 }
 
-const setTaskState = (patch: Partial<GenerationTaskState>) => {
-  currentTask = {
-    ...currentTask,
-    ...patch
+const buildExecutionPlan = async (limit: number) => {
+  const config = await loadConfig()
+  const raw = await buildRawItems(limit, config)
+  const assigned = await assignVoices(raw.items, config)
+
+  return {
+    config,
+    groups: assigned.groups,
+    plan: {
+      deck: config.anki.selectedDeck,
+      noteType: config.anki.selectedNoteType,
+      mode: raw.mode,
+      totalItems: raw.items.length,
+      skippedItems: raw.skippedItems,
+      items: raw.items,
+      groups: createPlanGroups(assigned.groups)
+    } satisfies GenerationPlan,
+    library: assigned.library
   }
+}
+
+const removeFileIfExists = async (filePath: string) => {
+  try {
+    await unlink(filePath)
+  } catch {
+    return
+  }
+}
+
+export const getCurrentTask = () => currentTask
+
+export const buildGenerationPlan = async (limit = 5): Promise<GenerationPlan> => {
+  const executionPlan = await buildExecutionPlan(limit)
+  return executionPlan.plan
 }
 
 export const startGenerationTask = async (limit = 1) => {
@@ -191,112 +386,127 @@ export const startGenerationTask = async (limit = 1) => {
     throw new Error('已有任务正在执行，请稍后再试。')
   }
 
-  const plan = await buildGenerationPlan(limit)
+  const executionPlan = await buildExecutionPlan(limit)
   const taskId = `task-${Date.now()}`
 
   setTaskState({
     id: taskId,
     phase: 'running',
-    deck: plan.deck,
-    noteType: plan.noteType,
+    deck: executionPlan.plan.deck,
+    noteType: executionPlan.plan.noteType,
     startedAt: new Date().toISOString(),
     endedAt: undefined,
-    total: plan.totalItems,
+    total: executionPlan.plan.totalItems,
     processed: 0,
     success: 0,
     failed: 0,
-    skipped: plan.skippedItems,
+    skipped: executionPlan.plan.skippedItems,
     message: '任务已创建，准备生成',
-    planPreview: plan.items,
+    planPreview: executionPlan.plan.items,
     errors: []
   })
 
-  void executeGenerationTask(taskId, plan)
+  void executeGenerationTask(taskId, executionPlan)
 
   return currentTask
 }
 
-const executeGenerationTask = async (taskId: string, plan: GenerationPlan) => {
+const executeGenerationTask = async (
+  taskId: string,
+  executionPlan: Awaited<ReturnType<typeof buildExecutionPlan>>
+) => {
   ensureTmpDirectory()
-  const config = await loadConfig()
+  const { config, groups, library } = executionPlan
 
   try {
-    await writeLog('info', 'Generation task started', { taskId, deck: plan.deck, total: plan.totalItems })
-    const selection = await resolveVoiceSelection({
-      rootDir: config.gptSovits.rootDir,
-      modelKey: config.voiceLibrary.selectedModel,
-      referenceKey: config.voiceLibrary.selectedReferenceAudio,
-      language: config.voiceLibrary.selectedLanguage,
-      series: config.voiceLibrary.selectedSeries,
-      character: config.voiceLibrary.selectedCharacter,
-      preferredEmotion: config.voiceLibrary.selectedEmotion || config.gptSovits.referenceAudioEmotion
+    await writeLog('info', 'Generation task started', {
+      taskId,
+      deck: executionPlan.plan.deck,
+      total: executionPlan.plan.totalItems,
+      groups: executionPlan.plan.groups.length
     })
 
-    if (!selection.referenceAbsolutePath) {
-      throw new Error('未找到可用的参考音频，请先在模型库页选择参考音频。')
-    }
-
-    if (selection.modelAbsolute && (selection.modelAbsolute.ckptPath || selection.modelAbsolute.pthPath)) {
-      setTaskState({ message: '正在切换 GPT-SoVITS 模型...' })
-      await writeLog('info', 'Switching GPT-SoVITS weights', { taskId, modelKey: selection.model?.key })
-      await switchGptSovitsWeights(config.gptSovits.apiEndpoint, {
-        ckptPath: selection.modelAbsolute.ckptPath,
-        pthPath: selection.modelAbsolute.pthPath
-      })
-    }
-
-    for (const item of plan.items) {
+    for (const group of groups) {
       if (currentTask.id !== taskId) {
         return
       }
 
       setTaskState({
-        processed: currentTask.processed,
-        message: `正在生成笔记 ${item.noteId} 的 ${item.targetField}`
+        message: `切换到角色 ${group.character.name}，批量生成 ${group.items.length} 条`
+      })
+      await writeLog('info', 'Switching character group', {
+        taskId,
+        character: group.character.name,
+        itemCount: group.items.length,
+        modelKey: group.model?.key || ''
       })
 
-      const tempFileName = `tts_${item.noteId}_${item.targetField}_${Date.now()}.wav`
-      const tempFilePath = join(TMP_DIRECTORY, tempFileName)
-
-      try {
-        await synthesizeSpeechToFile({
-          endpoint: config.gptSovits.apiEndpoint,
-          text: item.text,
-          textLanguage: config.gptSovits.textLanguage,
-          referenceAudioPath: selection.referenceAbsolutePath,
-          promptLanguage: config.gptSovits.promptLanguage,
-          promptText: selection.referenceAudio?.displayName.replace(/\.[^.]+$/, '') || config.voiceLibrary.selectedCharacter,
-          outputPath: tempFilePath
+      if (group.model && (group.model.ckptPath || group.model.pthPath)) {
+        await switchGptSovitsWeights(config.gptSovits.apiEndpoint, {
+          ckptPath: group.model.ckptPath ? join(library.characterVoiceRoot, group.model.ckptPath) : '',
+          pthPath: group.model.pthPath ? join(library.characterVoiceRoot, group.model.pthPath) : ''
         })
+      }
 
-        const storedFileName = await storeMediaFile(tempFileName, tempFilePath, config.anki.ankiConnectUrl)
-        await updateNoteField(item.noteId, item.targetField, `[sound:${storedFileName}]`, config.anki.ankiConnectUrl)
+      for (const item of group.items) {
+        if (currentTask.id !== taskId) {
+          return
+        }
 
         setTaskState({
-          processed: currentTask.processed + 1,
-          success: currentTask.success + 1,
-          message: `已写回笔记 ${item.noteId} 的 ${item.targetField}`
+          message: `正在生成 ${group.character.name} · 笔记 ${item.noteId} · ${item.targetField}`
         })
-        await writeLog('info', 'Generated and wrote back audio', {
-          taskId,
-          noteId: item.noteId,
-          targetField: item.targetField,
-          storedFileName
-        })
-      } catch (error) {
-        const errorMessage = error instanceof Error ? error.message : String(error)
-        setTaskState({
-          processed: currentTask.processed + 1,
-          failed: currentTask.failed + 1,
-          errors: [...currentTask.errors, `笔记 ${item.noteId}/${item.targetField}: ${errorMessage}`],
-          message: `生成失败：笔记 ${item.noteId} / ${item.targetField}`
-        })
-        await writeLog('error', 'Generation item failed', {
-          taskId,
-          noteId: item.noteId,
-          targetField: item.targetField,
-          error: errorMessage
-        })
+
+        const tempFileName = `tts_${item.noteId}_${item.targetField}_${Date.now()}.wav`
+        const tempFilePath = join(TMP_DIRECTORY, tempFileName)
+        const referencePath = join(library.characterVoiceRoot, item.assignedReferenceKey || '')
+
+        try {
+          await synthesizeSpeechToFile({
+            endpoint: config.gptSovits.apiEndpoint,
+            text: item.text,
+            textLanguage: config.gptSovits.textLanguage,
+            referenceAudioPath: referencePath,
+            promptLanguage: config.gptSovits.promptLanguage,
+            promptText: (item.assignedReferenceName || '').replace(/\.[^.]+$/, '') || item.assignedCharacterName || group.character.name,
+            outputPath: tempFilePath
+          })
+
+          const storedFileName = await storeMediaFile(tempFileName, tempFilePath, config.anki.ankiConnectUrl)
+          await updateNoteField(item.noteId, item.targetField, `[sound:${storedFileName}]`, config.anki.ankiConnectUrl)
+          await removeFileIfExists(tempFilePath)
+
+          setTaskState({
+            processed: currentTask.processed + 1,
+            success: currentTask.success + 1,
+            message: `已写回 ${group.character.name} · 笔记 ${item.noteId} · ${item.targetField}`
+          })
+          await writeLog('info', 'Generated and wrote back audio', {
+            taskId,
+            character: group.character.name,
+            noteId: item.noteId,
+            targetField: item.targetField,
+            reference: item.assignedReferenceName,
+            storedFileName
+          })
+        } catch (error) {
+          await removeFileIfExists(tempFilePath)
+          const errorMessage = error instanceof Error ? error.message : String(error)
+
+          setTaskState({
+            processed: currentTask.processed + 1,
+            failed: currentTask.failed + 1,
+            errors: [...currentTask.errors, `笔记 ${item.noteId}/${item.targetField}: ${errorMessage}`],
+            message: `生成失败：${group.character.name} · 笔记 ${item.noteId} / ${item.targetField}`
+          })
+          await writeLog('error', 'Generation item failed', {
+            taskId,
+            character: group.character.name,
+            noteId: item.noteId,
+            targetField: item.targetField,
+            error: errorMessage
+          })
+        }
       }
     }
 

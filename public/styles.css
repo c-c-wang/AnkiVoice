@@ -79,6 +79,10 @@ select {
   flex-wrap: wrap;
 }
 
+.align-end {
+  align-items: flex-end;
+}
+
 .panel {
   display: none;
 }

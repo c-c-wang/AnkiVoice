@@ -221,6 +221,40 @@ const getCurrentSeriesNode = () =>
 const getCurrentCharacterNode = () =>
   getCurrentSeriesNode()?.characters.find((character) => character.name === document.getElementById('selectedCharacter').value)
 
+const getCharacterWeightValue = (characterKey) => {
+  const weights = state.config?.voiceLibrary?.characterWeights || {}
+  const value = weights[characterKey]
+  return typeof value === 'number' && Number.isFinite(value) ? value : 1
+}
+
+const renderCharacterWeightSummary = () => {
+  const currentSeries = getCurrentSeriesNode()
+  const container = document.getElementById('characterWeightSummary')
+
+  if (!currentSeries?.characters?.length) {
+    container.innerHTML = '<div class="muted">当前范围内暂无角色权重数据。</div>'
+    return
+  }
+
+  container.innerHTML = currentSeries.characters
+    .map(
+      (character) => `
+        <article class="mini-card">
+          <strong>${escapeHtml(character.name)}</strong>
+          <div class="muted">权重：${escapeHtml(getCharacterWeightValue(character.key))}</div>
+          <div>${escapeHtml(character.models.length)} 个模型 · ${escapeHtml(character.referenceAudios.length)} 个参考音频</div>
+        </article>
+      `
+    )
+    .join('')
+}
+
+const syncCurrentCharacterWeight = () => {
+  const character = getCurrentCharacterNode()
+  document.getElementById('currentCharacterWeight').value = character ? String(getCharacterWeightValue(character.key)) : '1'
+  renderCharacterWeightSummary()
+}
+
 const syncEmotionOptions = () => {
   const character = getCurrentCharacterNode()
   const configEmotion = document.getElementById('selectedEmotion').value || state.config?.voiceLibrary?.selectedEmotion || 'neutral'
@@ -260,6 +294,7 @@ const syncModelOptions = () => {
     }
   )
   syncReferenceAudioOptions()
+  syncCurrentCharacterWeight()
 }
 
 const syncCharacterOptions = () => {
@@ -322,6 +357,7 @@ const renderGptLibrary = (library) => {
 
   renderSelectOptions('selectedLanguage', library.languages.map((item) => item.name), document.getElementById('selectedLanguage').value || state.config?.voiceLibrary?.selectedLanguage, '请选择语言')
   syncSeriesOptions()
+  renderCharacterWeightSummary()
 }
 
 const renderTaskStatus = (task) => {
@@ -346,6 +382,10 @@ const renderTaskPlan = (plan) => {
     `跳过：<strong>${escapeHtml(plan.skippedItems)}</strong>`
   ].join(' · ')
 
+  document.getElementById('taskPlanGroups').innerHTML = plan.groups?.length
+    ? plan.groups.map((group) => `<span class="pill">${escapeHtml(group.characterName)} × ${escapeHtml(group.itemCount)}</span>`).join('')
+    : '<span class="pill">暂无分组</span>'
+
   document.getElementById('taskPlanItems').innerHTML = plan.items.length
     ? plan.items
         .map(
@@ -353,12 +393,30 @@ const renderTaskPlan = (plan) => {
             <article class="mini-card">
               <strong>笔记 ${escapeHtml(item.noteId)}</strong>
               <div class="muted">${escapeHtml(item.sourceField)} → ${escapeHtml(item.targetField)}</div>
+              <div class="muted">${escapeHtml(item.assignedCharacterName || '未分配角色')} · ${escapeHtml(item.assignedReferenceName || '未分配参考音频')}</div>
               <div>${escapeHtml(item.text.slice(0, 140))}</div>
             </article>
           `
         )
         .join('')
     : '<div class="muted">当前配置下没有可生成的条目。</div>'
+}
+
+const applyCurrentCharacterWeight = () => {
+  const character = getCurrentCharacterNode()
+  if (!character) {
+    setStatus('请先选择角色')
+    return
+  }
+
+  const weight = Number(document.getElementById('currentCharacterWeight').value || '1')
+  if (!state.config.voiceLibrary.characterWeights) {
+    state.config.voiceLibrary.characterWeights = {}
+  }
+
+  state.config.voiceLibrary.characterWeights[character.key] = Number.isFinite(weight) ? Math.max(0, weight) : 1
+  renderCharacterWeightSummary()
+  setStatus(`已更新角色 ${character.name} 的权重`) 
 }
 
 const collectConfig = () => {
@@ -504,6 +562,7 @@ document.getElementById('loadDecksButton').addEventListener('click', () => loadA
 document.getElementById('previewDeckButton').addEventListener('click', () => previewCurrentDeck().catch((error) => setStatus(`预览卡组失败：${error.message}`)))
 document.getElementById('testGptSovitsButton').addEventListener('click', () => testGptSovitsService().catch((error) => renderGptSovitsStatus({ ok: false, error: error.message, endpoint: document.getElementById('gptApiEndpoint').value })))
 document.getElementById('scanLibraryButton').addEventListener('click', () => scanGptSovitsLibrary().catch((error) => setStatus(`扫描模型库失败：${error.message}`)))
+document.getElementById('applyWeightButton').addEventListener('click', applyCurrentCharacterWeight)
 document.getElementById('planTaskButton').addEventListener('click', () => buildTaskPlan().catch((error) => setStatus(`生成任务计划失败：${error.message}`)))
 document.getElementById('runTaskButton').addEventListener('click', () => runTask().catch((error) => setStatus(`启动任务失败：${error.message}`)))
 

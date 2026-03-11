@@ -6,6 +6,22 @@ export interface GenerationTaskItem {
   sourceField: string
   targetField: string
   text: string
+  assignedCharacterKey?: string
+  assignedCharacterName?: string
+  assignedModelKey?: string
+  assignedModelName?: string
+  assignedReferenceKey?: string
+  assignedReferenceName?: string
+  assignedEmotion?: string
+}
+
+export interface GenerationPlanGroup {
+  groupKey: string
+  characterKey: string
+  characterName: string
+  modelKey: string
+  modelName: string
+  itemCount: number
 }
 
 export interface GenerationPlan {
@@ -15,6 +31,7 @@ export interface GenerationPlan {
   totalItems: number
   skippedItems: number
   items: GenerationTaskItem[]
+  groups: GenerationPlanGroup[]
 }
 
 export interface GenerationTaskState {
