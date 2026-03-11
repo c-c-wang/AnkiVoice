@@ -227,32 +227,58 @@ const getCharacterWeightValue = (characterKey) => {
   return typeof value === 'number' && Number.isFinite(value) ? value : 1
 }
 
-const renderCharacterWeightSummary = () => {
+const getCurrentWeightCharacters = () => {
   const currentSeries = getCurrentSeriesNode()
-  const container = document.getElementById('characterWeightSummary')
+  return currentSeries?.characters || []
+}
 
-  if (!currentSeries?.characters?.length) {
-    container.innerHTML = '<div class="muted">当前范围内暂无角色权重数据。</div>'
+const updateCharacterWeight = (characterKey, rawValue) => {
+  if (!state.config.voiceLibrary.characterWeights) {
+    state.config.voiceLibrary.characterWeights = {}
+  }
+
+  const numericValue = Number(rawValue)
+  state.config.voiceLibrary.characterWeights[characterKey] = Number.isFinite(numericValue) ? Math.max(0, numericValue) : 1
+}
+
+const renderCharacterWeightEditor = () => {
+  const characters = getCurrentWeightCharacters()
+  const summary = document.getElementById('weightEditorSummary')
+  const container = document.getElementById('weightEditor')
+
+  if (!characters.length) {
+    summary.textContent = '请先扫描模型库并选择语言/作品。'
+    container.innerHTML = ''
     return
   }
 
-  container.innerHTML = currentSeries.characters
+  summary.textContent = `当前共 ${characters.length} 个角色，可直接批量修改权重。默认权重为 1。`
+  container.innerHTML = characters
     .map(
       (character) => `
-        <article class="mini-card">
-          <strong>${escapeHtml(character.name)}</strong>
-          <div class="muted">权重：${escapeHtml(getCharacterWeightValue(character.key))}</div>
-          <div>${escapeHtml(character.models.length)} 个模型 · ${escapeHtml(character.referenceAudios.length)} 个参考音频</div>
-        </article>
+        <div class="weight-row" data-character-key="${escapeHtml(character.key)}">
+          <div class="weight-meta">
+            <strong>${escapeHtml(character.name)}</strong>
+            <span class="muted">${escapeHtml(character.models.length)} 个模型 · ${escapeHtml(character.referenceAudios.length)} 个参考音频</span>
+          </div>
+          <input
+            class="weight-input"
+            type="number"
+            min="0"
+            step="0.1"
+            value="${escapeHtml(getCharacterWeightValue(character.key))}"
+            data-weight-key="${escapeHtml(character.key)}"
+          />
+        </div>
       `
     )
     .join('')
-}
 
-const syncCurrentCharacterWeight = () => {
-  const character = getCurrentCharacterNode()
-  document.getElementById('currentCharacterWeight').value = character ? String(getCharacterWeightValue(character.key)) : '1'
-  renderCharacterWeightSummary()
+  container.querySelectorAll('.weight-input').forEach((input) => {
+    input.addEventListener('input', (event) => {
+      updateCharacterWeight(event.target.dataset.weightKey, event.target.value)
+    })
+  })
 }
 
 const syncEmotionOptions = () => {
@@ -294,7 +320,6 @@ const syncModelOptions = () => {
     }
   )
   syncReferenceAudioOptions()
-  syncCurrentCharacterWeight()
 }
 
 const syncCharacterOptions = () => {
@@ -368,7 +393,7 @@ const renderGptLibrary = (library) => {
 
   renderSelectOptions('selectedLanguage', library.languages.map((item) => item.name), document.getElementById('selectedLanguage').value || state.config?.voiceLibrary?.selectedLanguage, '请选择语言')
   syncSeriesOptions()
-  renderCharacterWeightSummary()
+  renderCharacterWeightEditor()
 }
 
 const renderTaskStatus = (task) => {
@@ -413,21 +438,10 @@ const renderTaskPlan = (plan) => {
     : '<div class="muted">当前配置下没有可生成的条目。</div>'
 }
 
-const applyCurrentCharacterWeight = () => {
-  const character = getCurrentCharacterNode()
-  if (!character) {
-    setStatus('请先选择角色')
-    return
-  }
-
-  const weight = Number(document.getElementById('currentCharacterWeight').value || '1')
-  if (!state.config.voiceLibrary.characterWeights) {
-    state.config.voiceLibrary.characterWeights = {}
-  }
-
-  state.config.voiceLibrary.characterWeights[character.key] = Number.isFinite(weight) ? Math.max(0, weight) : 1
-  renderCharacterWeightSummary()
-  setStatus(`已更新角色 ${character.name} 的权重`) 
+const saveCharacterWeights = async () => {
+  await saveConfig()
+  renderCharacterWeightEditor()
+  setStatus('角色权重已保存到配置')
 }
 
 const collectConfig = () => {
@@ -577,7 +591,10 @@ const runTask = async () => {
 }
 
 document.getElementById('selectedLanguage').addEventListener('change', syncSeriesOptions)
-document.getElementById('selectedSeries').addEventListener('change', syncCharacterOptions)
+document.getElementById('selectedSeries').addEventListener('change', () => {
+  syncCharacterOptions()
+  renderCharacterWeightEditor()
+})
 document.getElementById('selectedCharacter').addEventListener('change', syncModelOptions)
 document.getElementById('selectedModel').addEventListener('change', syncReferenceAudioOptions)
 document.getElementById('selectedReferenceAudio').addEventListener('change', syncEmotionOptions)
@@ -589,7 +606,7 @@ document.getElementById('loadDecksButton').addEventListener('click', () => loadA
 document.getElementById('previewDeckButton').addEventListener('click', () => previewCurrentDeck().catch((error) => setStatus(`预览卡组失败：${error.message}`)))
 document.getElementById('testGptSovitsButton').addEventListener('click', () => testGptSovitsService().catch((error) => renderGptSovitsStatus({ ok: false, error: error.message, endpoint: document.getElementById('gptApiEndpoint').value })))
 document.getElementById('scanLibraryButton').addEventListener('click', () => scanGptSovitsLibrary().catch((error) => setStatus(`扫描模型库失败：${error.message}`)))
-document.getElementById('applyWeightButton').addEventListener('click', applyCurrentCharacterWeight)
+document.getElementById('saveWeightsButton').addEventListener('click', () => saveCharacterWeights().catch((error) => setStatus(`保存权重失败：${error.message}`)))
 document.getElementById('testAiButton').addEventListener('click', () => testAiService().catch((error) => setStatus(`AI 测试失败：${error.message}`)))
 document.getElementById('planTaskButton').addEventListener('click', () => buildTaskPlan().catch((error) => setStatus(`生成任务计划失败：${error.message}`)))
 document.getElementById('runTaskButton').addEventListener('click', () => runTask().catch((error) => setStatus(`启动任务失败：${error.message}`)))

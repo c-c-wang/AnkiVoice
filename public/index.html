@@ -152,22 +152,21 @@
             <label class="checkbox"><input type="checkbox" id="fallbackCliEnabled" /> 扫描失败时允许 CLI 降级</label>
             <label class="checkbox"><input type="checkbox" id="randomModelEnabled" /> 随机角色模型</label>
             <label class="checkbox"><input type="checkbox" id="randomReferenceEnabled" /> 随机参考音频</label>
-            <div class="grid two">
-              <label>
-                当前角色权重
-                <input id="currentCharacterWeight" type="number" min="0" step="0.1" value="1" />
-              </label>
-              <div class="toolbar align-end">
-                <button id="applyWeightButton" class="secondary">保存当前角色权重</button>
-              </div>
-            </div>
           </article>
           <article class="card">
             <h2>模型库概览</h2>
             <div id="gptLibrarySummary" class="muted">尚未扫描模型库。</div>
             <div id="gptLibraryWarnings" class="pill-row"></div>
             <div id="gptLibraryDetails" class="list-grid"></div>
-            <div id="characterWeightSummary" class="list-grid"></div>
+          </article>
+          <article class="card">
+            <div class="toolbar">
+              <h2>批量权重编辑</h2>
+              <button id="saveWeightsButton" class="secondary">保存权重到配置</button>
+            </div>
+            <p class="muted">按当前语言和作品筛选显示，左边是角色，右边直接改权重。</p>
+            <div id="weightEditorSummary" class="muted">请先扫描模型库并选择语言/作品。</div>
+            <div id="weightEditor" class="weight-editor"></div>
           </article>
         </section>
 
