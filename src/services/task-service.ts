@@ -174,7 +174,11 @@ const filterCharacterCandidates = (
       return false
     }
 
-    if (selectedSeries && character.series !== selectedSeries) {
+    if (selectedSeries && selectedSeries !== '__ALL__' && character.series !== selectedSeries) {
+      return false
+    }
+
+    if (selectedCharacter && selectedCharacter !== '__ALL__' && character.key !== selectedCharacter && character.name !== selectedCharacter) {
       return false
     }
 
@@ -191,8 +195,8 @@ const filterCharacterCandidates = (
       }
     }
 
-    if (selectedCharacter) {
-      const named = candidates.filter((character) => character.name === selectedCharacter)
+    if (selectedCharacter && selectedCharacter !== '__ALL__') {
+      const named = candidates.filter((character) => character.key === selectedCharacter || character.name === selectedCharacter)
       if (named.length > 0) {
         return named
       }

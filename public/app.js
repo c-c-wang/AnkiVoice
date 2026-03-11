@@ -219,7 +219,24 @@ const getCurrentSeriesNode = () =>
   getCurrentLanguageNode()?.series.find((series) => series.name === document.getElementById('selectedSeries').value)
 
 const getCurrentCharacterNode = () =>
-  getCurrentSeriesNode()?.characters.find((character) => character.name === document.getElementById('selectedCharacter').value)
+  getVisibleCharacters().find((character) => character.key === document.getElementById('selectedCharacter').value)
+
+const getVisibleSeries = () => getCurrentLanguageNode()?.series || []
+
+const getVisibleCharacters = () => {
+  const seriesValue = document.getElementById('selectedSeries').value
+  const language = getCurrentLanguageNode()
+
+  if (!language) {
+    return []
+  }
+
+  if (!seriesValue || seriesValue === '__ALL__') {
+    return language.series.flatMap((series) => series.characters)
+  }
+
+  return getCurrentSeriesNode()?.characters || []
+}
 
 const getCharacterWeightValue = (characterKey) => {
   const weights = state.config?.voiceLibrary?.characterWeights || {}
@@ -228,8 +245,7 @@ const getCharacterWeightValue = (characterKey) => {
 }
 
 const getCurrentWeightCharacters = () => {
-  const currentSeries = getCurrentSeriesNode()
-  return currentSeries?.characters || []
+  return getVisibleCharacters()
 }
 
 const updateCharacterWeight = (characterKey, rawValue) => {
@@ -259,16 +275,19 @@ const renderCharacterWeightEditor = () => {
         <div class="weight-row" data-character-key="${escapeHtml(character.key)}">
           <div class="weight-meta">
             <strong>${escapeHtml(character.name)}</strong>
-            <span class="muted">${escapeHtml(character.models.length)} 个模型 · ${escapeHtml(character.referenceAudios.length)} 个参考音频</span>
+            <span class="muted">${escapeHtml(character.series)} · ${escapeHtml(character.models.length)} 个模型 · ${escapeHtml(character.referenceAudios.length)} 个参考音频</span>
           </div>
-          <input
-            class="weight-input"
-            type="number"
-            min="0"
-            step="0.1"
-            value="${escapeHtml(getCharacterWeightValue(character.key))}"
-            data-weight-key="${escapeHtml(character.key)}"
-          />
+          <div class="weight-actions">
+            <button class="secondary preview-audio-button" data-preview-key="${escapeHtml(character.referenceAudios[0]?.key || '')}" ${character.referenceAudios[0] ? '' : 'disabled'}>试听默认</button>
+            <input
+              class="weight-input"
+              type="number"
+              min="0"
+              step="0.1"
+              value="${escapeHtml(getCharacterWeightValue(character.key))}"
+              data-weight-key="${escapeHtml(character.key)}"
+            />
+          </div>
         </div>
       `
     )
@@ -278,6 +297,10 @@ const renderCharacterWeightEditor = () => {
     input.addEventListener('input', (event) => {
       updateCharacterWeight(event.target.dataset.weightKey, event.target.value)
     })
+  })
+
+  container.querySelectorAll('.preview-audio-button').forEach((button) => {
+    button.addEventListener('click', () => playReferenceAudio(button.dataset.previewKey))
   })
 }
 
@@ -323,16 +346,38 @@ const syncModelOptions = () => {
 }
 
 const syncCharacterOptions = () => {
-  const series = getCurrentSeriesNode()
-  const characters = series?.characters || []
-  renderSelectOptions('selectedCharacter', characters.map((item) => item.name), document.getElementById('selectedCharacter').value || state.config?.voiceLibrary?.selectedCharacter, '请选择角色')
+  const characters = getVisibleCharacters()
+  renderSelectOptions(
+    'selectedCharacter',
+    ['__ALL__', ...characters.map((item) => item.key)],
+    document.getElementById('selectedCharacter').value || state.config?.voiceLibrary?.selectedCharacter,
+    '请选择角色',
+    (value) => (value === '__ALL__' ? '全部角色（当前范围）' : value)
+  )
+  const characterSelect = document.getElementById('selectedCharacter')
+  ;[...characterSelect.options].forEach((option) => {
+    if (!option.value || option.value === '__ALL__') {
+      return
+    }
+
+    const character = characters.find((item) => item.key === option.value)
+    if (character) {
+      option.textContent = `${character.series} / ${character.name}`
+    }
+  })
+
   syncModelOptions()
 }
 
 const syncSeriesOptions = () => {
-  const language = getCurrentLanguageNode()
-  const seriesItems = language?.series || []
-  renderSelectOptions('selectedSeries', seriesItems.map((item) => item.name), document.getElementById('selectedSeries').value || state.config?.voiceLibrary?.selectedSeries, '请选择作品/游戏/动漫')
+  const seriesItems = getVisibleSeries()
+  renderSelectOptions(
+    'selectedSeries',
+    ['__ALL__', ...seriesItems.map((item) => item.name)],
+    document.getElementById('selectedSeries').value || state.config?.voiceLibrary?.selectedSeries,
+    '请选择作品/游戏/动漫',
+    (value) => (value === '__ALL__' ? '全部作品（当前语言）' : value)
+  )
   syncCharacterOptions()
 }
 
@@ -375,25 +420,56 @@ const renderGptLibrary = (library) => {
     ? library.warnings.slice(0, 10).map((warning) => `<span class="pill">${escapeHtml(warning)}</span>`).join('')
     : '<span class="pill success">未发现明显扫描问题</span>'
 
-  const details = []
-  library.languages.forEach((language) => {
-    language.series.forEach((series) => {
-      series.characters.slice(0, 2).forEach((character) => {
-        details.push(`
-          <article class="mini-card">
-            <strong>${escapeHtml(language.name)} / ${escapeHtml(series.name)} / ${escapeHtml(character.name)}</strong>
-            <div class="muted">模型 ${escapeHtml(character.models.length)} 个 · 参考音频 ${escapeHtml(character.referenceAudios.length)} 个</div>
-            <div>${escapeHtml(character.availableEmotions.join(', ') || 'neutral')}</div>
-          </article>
-        `)
-      })
-    })
-  })
-  document.getElementById('gptLibraryDetails').innerHTML = details.join('') || '<div class="muted">当前没有扫描到角色数据。</div>'
-
   renderSelectOptions('selectedLanguage', library.languages.map((item) => item.name), document.getElementById('selectedLanguage').value || state.config?.voiceLibrary?.selectedLanguage, '请选择语言')
   syncSeriesOptions()
+  renderVisibleLibraryDetails()
   renderCharacterWeightEditor()
+}
+
+const renderVisibleLibraryDetails = () => {
+  const language = getCurrentLanguageNode()
+  const characters = getVisibleCharacters()
+  const container = document.getElementById('gptLibraryDetails')
+
+  if (!language) {
+    container.innerHTML = '<div class="muted">请先选择语言。</div>'
+    return
+  }
+
+  if (!characters.length) {
+    container.innerHTML = '<div class="muted">当前范围内没有模型数据。</div>'
+    return
+  }
+
+  container.innerHTML = characters
+    .map(
+      (character) => `
+        <article class="mini-card">
+          <strong>${escapeHtml(language.name)} / ${escapeHtml(character.series)} / ${escapeHtml(character.name)}</strong>
+          <div class="muted">模型 ${escapeHtml(character.models.length)} 个 · 参考音频 ${escapeHtml(character.referenceAudios.length)} 个</div>
+          <div>${escapeHtml(character.models.map((model) => model.displayName).join(' / ') || '无模型')}</div>
+        </article>
+      `
+    )
+    .join('')
+}
+
+let previewAudioPlayer = null
+
+const playReferenceAudio = (referenceKey) => {
+  if (!referenceKey) {
+    setStatus('当前角色没有可试听的默认参考音频')
+    return
+  }
+
+  if (previewAudioPlayer) {
+    previewAudioPlayer.pause()
+  }
+
+  previewAudioPlayer = new Audio(`/api/gpt-sovits/reference-audio?key=${encodeURIComponent(referenceKey)}`)
+  previewAudioPlayer.play().catch((error) => {
+    setStatus(`试听失败：${error.message}`)
+  })
 }
 
 const renderTaskStatus = (task) => {
@@ -575,6 +651,30 @@ const buildTaskPlan = async () => {
   setStatus('任务计划已更新')
 }
 
+const setTaskLimitToDeckMax = async () => {
+  const selectedDeck = document.getElementById('selectedDeck').value
+  const selectedNoteType = document.getElementById('selectedNoteType').value
+
+  if (!selectedDeck) {
+    setStatus('请先选择卡组')
+    return
+  }
+
+  if (state.anki.preview?.deck === selectedDeck && (state.anki.preview?.noteType || '') === (selectedNoteType || '')) {
+    document.getElementById('taskLimit').value = String(state.anki.preview.totalNotes)
+    setStatus(`已将任务上限设置为当前卡组总笔记数 ${state.anki.preview.totalNotes}`)
+    return
+  }
+
+  const url = document.getElementById('ankiConnectUrl').value
+  const payload = await fetchJson(
+    `/api/anki/deck-preview?deck=${encodeURIComponent(selectedDeck)}&noteType=${encodeURIComponent(selectedNoteType)}&limit=1&url=${encodeURIComponent(url)}`
+  )
+
+  document.getElementById('taskLimit').value = String(payload.preview.totalNotes)
+  setStatus(`已将任务上限设置为当前卡组总笔记数 ${payload.preview.totalNotes}`)
+}
+
 const runTask = async () => {
   setStatus('正在启动生成任务...')
   await saveConfig()
@@ -590,10 +690,15 @@ const runTask = async () => {
   setStatus('任务已启动')
 }
 
-document.getElementById('selectedLanguage').addEventListener('change', syncSeriesOptions)
+document.getElementById('selectedLanguage').addEventListener('change', () => {
+  syncSeriesOptions()
+  renderCharacterWeightEditor()
+  renderVisibleLibraryDetails()
+})
 document.getElementById('selectedSeries').addEventListener('change', () => {
   syncCharacterOptions()
   renderCharacterWeightEditor()
+  renderVisibleLibraryDetails()
 })
 document.getElementById('selectedCharacter').addEventListener('change', syncModelOptions)
 document.getElementById('selectedModel').addEventListener('change', syncReferenceAudioOptions)
@@ -610,6 +715,7 @@ document.getElementById('saveWeightsButton').addEventListener('click', () => sav
 document.getElementById('testAiButton').addEventListener('click', () => testAiService().catch((error) => setStatus(`AI 测试失败：${error.message}`)))
 document.getElementById('planTaskButton').addEventListener('click', () => buildTaskPlan().catch((error) => setStatus(`生成任务计划失败：${error.message}`)))
 document.getElementById('runTaskButton').addEventListener('click', () => runTask().catch((error) => setStatus(`启动任务失败：${error.message}`)))
+document.getElementById('setTaskMaxButton').addEventListener('click', () => setTaskLimitToDeckMax().catch((error) => setStatus(`读取卡组最大值失败：${error.message}`)))
 
 bindTabs()
 await loadBootstrap()

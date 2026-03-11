@@ -3,7 +3,7 @@ import { getAiStatus, testAiConnection } from '../services/ai-service'
 import { getAnkiStatus, getDeckNames, getDeckPreview, getModelFieldNames, getModelNames } from '../services/anki-service'
 import { getBootstrapPayload } from '../services/bootstrap-service'
 import { loadConfig, saveConfig } from '../services/config-service'
-import { getGptSovitsStatus, scanGptSovitsLibrary } from '../services/gpt-sovits-service'
+import { getGptSovitsStatus, resolveReferenceAudioAbsolutePath, scanGptSovitsLibrary } from '../services/gpt-sovits-service'
 import { readRecentLogs, writeLog } from '../services/log-service'
 import { buildGenerationPlan, getCurrentTask, startGenerationTask } from '../services/task-service'
 
@@ -60,6 +60,25 @@ export const apiRoutes = new Elysia({ prefix: '/api' })
   .get('/gpt-sovits/status', async ({ query }) =>
     getGptSovitsStatus(typeof query.endpoint === 'string' ? query.endpoint : undefined)
   )
+  .get('/gpt-sovits/reference-audio', async ({ query, set }) => {
+    const key = typeof query.key === 'string' ? query.key : ''
+
+    if (!key) {
+      set.status = 400
+      return { ok: false, error: '缺少 key 参数' }
+    }
+
+    try {
+      const resolved = await resolveReferenceAudioAbsolutePath(key)
+      return Bun.file(resolved.absolutePath)
+    } catch (error) {
+      set.status = 404
+      return {
+        ok: false,
+        error: error instanceof Error ? error.message : String(error)
+      }
+    }
+  })
   .get('/ai/status', async () => getAiStatus())
   .post('/ai/test', async ({ set }) => {
     try {
@@ -124,7 +143,7 @@ export const apiRoutes = new Elysia({ prefix: '/api' })
     },
     {
       body: t.Object({
-        limit: t.Number({ minimum: 1, maximum: 100 })
+        limit: t.Number({ minimum: 1 })
       })
     }
   )

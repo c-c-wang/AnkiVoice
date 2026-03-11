@@ -173,14 +173,15 @@
         <section id="tasks" class="panel">
           <article class="card form-card">
             <h2>生成任务</h2>
-            <div class="toolbar">
-              <button id="planTaskButton">预估任务</button>
-              <button id="runTaskButton" class="secondary">开始生成</button>
-            </div>
-            <label>
-              本次最多处理条目数
-              <input id="taskLimit" type="number" min="1" max="100" value="1" />
-            </label>
+              <div class="toolbar">
+                <button id="planTaskButton">预估任务</button>
+                <button id="runTaskButton" class="secondary">开始生成</button>
+                <button id="setTaskMaxButton" class="secondary">使用卡组最大值</button>
+              </div>
+              <label>
+                本次最多处理条目数
+                <input id="taskLimit" type="number" min="1" value="1" />
+              </label>
             <div id="taskStatusPanel" class="status-panel">等待任务开始...</div>
             <ul>
               <li>将保留 JLPT 多例句 `Example1..N -> Audio1..N` 兼容逻辑</li>

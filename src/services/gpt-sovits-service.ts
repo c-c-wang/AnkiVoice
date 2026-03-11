@@ -431,6 +431,25 @@ export const getGptSovitsStatus = async (endpoint?: string): Promise<GptSovitsSe
   }
 }
 
+export const resolveReferenceAudioAbsolutePath = async (referenceKey: string, rootDir?: string) => {
+  const library = await scanGptSovitsLibrary(rootDir)
+  const reference = library.languages
+    .flatMap((language) => language.series)
+    .flatMap((series) => series.characters)
+    .flatMap((character) => character.referenceAudios)
+    .find((item) => item.key === referenceKey)
+
+  if (!reference) {
+    throw new Error('未找到指定的参考音频')
+  }
+
+  return {
+    absolutePath: join(library.characterVoiceRoot, reference.relativePath),
+    reference,
+    library
+  }
+}
+
 const deriveApiBase = (endpoint: string) => {
   const url = new URL(endpoint)
   return `${url.protocol}//${url.host}`

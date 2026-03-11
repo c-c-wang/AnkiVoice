@@ -213,7 +213,7 @@ textarea {
 
 .weight-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 120px;
+  grid-template-columns: minmax(0, 1fr) minmax(220px, 320px);
   gap: 12px;
   align-items: center;
   padding: 12px 14px;
@@ -226,6 +226,17 @@ textarea {
   display: grid;
   gap: 6px;
   min-width: 0;
+}
+
+.weight-actions {
+  display: grid;
+  grid-template-columns: minmax(110px, 1fr) 96px;
+  gap: 10px;
+  align-items: center;
+}
+
+.preview-audio-button {
+  white-space: nowrap;
 }
 
 .weight-input {
@@ -269,5 +280,13 @@ textarea {
     flex-direction: column;
     align-items: flex-start;
     gap: 12px;
+  }
+
+  .weight-row {
+    grid-template-columns: 1fr;
+  }
+
+  .weight-actions {
+    grid-template-columns: 1fr 110px;
   }
 }
