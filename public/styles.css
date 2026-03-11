@@ -16,7 +16,8 @@ body {
 
 button,
 input,
-textarea {
+textarea,
+select {
   font: inherit;
 }
 
@@ -40,7 +41,8 @@ textarea {
 }
 
 .tab,
-.actions button {
+.actions button,
+.toolbar button {
   border: 1px solid rgba(255, 255, 255, 0.08);
   background: rgba(30, 41, 59, 0.9);
   color: #e5e7eb;
@@ -50,7 +52,8 @@ textarea {
 }
 
 .tab.active,
-.actions button:hover {
+.actions button:hover,
+.toolbar button:hover {
   background: #2563eb;
 }
 
@@ -69,9 +72,11 @@ textarea {
   margin-bottom: 24px;
 }
 
-.actions {
+.actions,
+.toolbar {
   display: flex;
   gap: 12px;
+  flex-wrap: wrap;
 }
 
 .panel {
@@ -79,7 +84,8 @@ textarea {
 }
 
 .panel.active {
-  display: block;
+  display: grid;
+  gap: 16px;
 }
 
 .grid {
@@ -110,7 +116,8 @@ label {
 }
 
 input,
-textarea {
+textarea,
+select {
   width: 100%;
   background: rgba(15, 23, 42, 0.85);
   border: 1px solid rgba(148, 163, 184, 0.25);
@@ -150,6 +157,57 @@ textarea {
 .kv dd {
   margin: 0;
   word-break: break-all;
+}
+
+.status-panel {
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  background: rgba(2, 6, 23, 0.6);
+  border-radius: 12px;
+  padding: 12px 14px;
+  color: #cbd5e1;
+}
+
+.pill-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 999px;
+  padding: 6px 10px;
+  background: rgba(30, 41, 59, 0.65);
+}
+
+.pill.success {
+  background: rgba(22, 163, 74, 0.25);
+  color: #bbf7d0;
+}
+
+.pill.danger {
+  background: rgba(220, 38, 38, 0.2);
+  color: #fecaca;
+}
+
+.list-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.mini-card {
+  background: rgba(2, 6, 23, 0.6);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  border-radius: 12px;
+  padding: 14px;
+  display: grid;
+  gap: 8px;
 }
 
 .log-viewer {

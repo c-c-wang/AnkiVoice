@@ -1,4 +1,5 @@
 import { Elysia, t } from 'elysia'
+import { getAnkiStatus, getDeckNames, getDeckPreview, getModelFieldNames, getModelNames } from '../services/anki-service'
 import { getBootstrapPayload } from '../services/bootstrap-service'
 import { loadConfig, saveConfig } from '../services/config-service'
 import { readRecentLogs, writeLog } from '../services/log-service'
@@ -7,6 +8,52 @@ export const apiRoutes = new Elysia({ prefix: '/api' })
   .get('/health', () => ({ ok: true, service: 'anki-voice' }))
   .get('/bootstrap', async () => getBootstrapPayload())
   .get('/config', async () => loadConfig())
+  .get('/anki/status', async ({ query }) => getAnkiStatus(typeof query.url === 'string' ? query.url : undefined))
+  .get('/anki/decks', async ({ query }) => ({ decks: await getDeckNames(typeof query.url === 'string' ? query.url : undefined) }))
+  .get('/anki/models', async ({ query }) => ({ models: await getModelNames(typeof query.url === 'string' ? query.url : undefined) }))
+  .get('/anki/model-fields', async ({ query, set }) => {
+    const modelName = typeof query.modelName === 'string' ? query.modelName : ''
+
+    if (!modelName) {
+      set.status = 400
+      return { ok: false, error: '缺少 modelName 参数' }
+    }
+
+    return {
+      ok: true,
+      fields: await getModelFieldNames(modelName, typeof query.url === 'string' ? query.url : undefined)
+    }
+  })
+  .get('/anki/deck-preview', async ({ query, set }) => {
+    const deck = typeof query.deck === 'string' ? query.deck : ''
+    const noteType = typeof query.noteType === 'string' ? query.noteType : ''
+    const limit = Number(typeof query.limit === 'string' ? query.limit : 8)
+
+    if (!deck) {
+      set.status = 400
+      return { ok: false, error: '缺少 deck 参数' }
+    }
+
+    try {
+      const preview = await getDeckPreview({
+        deck,
+        noteType,
+        limit: Number.isNaN(limit) ? 8 : limit,
+        url: typeof query.url === 'string' ? query.url : undefined
+      })
+
+      return {
+        ok: true,
+        preview
+      }
+    } catch (error) {
+      set.status = 500
+      return {
+        ok: false,
+        error: error instanceof Error ? error.message : String(error)
+      }
+    }
+  })
   .post(
     '/config',
     async ({ body }) => {

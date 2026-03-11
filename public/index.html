@@ -57,9 +57,25 @@
         <section id="anki" class="panel">
           <article class="card form-card">
             <h2>Anki 配置</h2>
+            <div class="toolbar">
+              <button id="testAnkiButton">测试连接</button>
+              <button id="loadDecksButton" class="secondary">加载卡组</button>
+              <button id="previewDeckButton" class="secondary">预览当前卡组</button>
+            </div>
+            <div id="ankiStatusPanel" class="status-panel">等待连接测试...</div>
             <label> AnkiConnect 地址 <input id="ankiConnectUrl" /></label>
-            <label> 目标卡组 <input id="selectedDeck" placeholder="例如：托福绿宝书" /></label>
-            <label> 笔记模型 <input id="selectedNoteType" placeholder="例如：TOEFL 绿宝书" /></label>
+            <label>
+              目标卡组
+              <select id="selectedDeck">
+                <option value="">请先加载卡组</option>
+              </select>
+            </label>
+            <label>
+              笔记模型
+              <select id="selectedNoteType">
+                <option value="">自动/全部模型</option>
+              </select>
+            </label>
             <div class="grid two">
               <label> JLPT 源字段前缀 <input id="jlptSourceFieldPrefix" /></label>
               <label> JLPT 目标音频前缀 <input id="jlptTargetFieldPrefix" /></label>
@@ -67,6 +83,13 @@
               <label> 绿宝书音频字段 <input id="greenBookTargetField" /></label>
             </div>
             <label class="checkbox"><input type="checkbox" id="overwriteExistingAudio" /> 覆盖已有音频</label>
+          </article>
+          <article class="card">
+            <h2>字段与样本预览</h2>
+            <div id="ankiPreviewSummary" class="muted">尚未加载预览。</div>
+            <div id="ankiDetectedProfiles" class="pill-row"></div>
+            <div id="ankiFieldStats" class="list-grid"></div>
+            <div id="ankiSampleNotes" class="list-grid"></div>
           </article>
         </section>
 
