@@ -323,6 +323,17 @@ const renderGptSovitsStatus = (status) => {
   panel.innerHTML = `<span class="pill danger">服务未启动</span> ${escapeHtml(status.error || '未知错误')}`
 }
 
+const renderAiStatus = (status) => {
+  const panel = document.getElementById('aiStatusPanel')
+
+  if (status.ok) {
+    panel.innerHTML = `<span class="pill success">AI 已配置</span> ${escapeHtml(status.model)} · ${escapeHtml(status.apiBaseUrl)}`
+    return
+  }
+
+  panel.innerHTML = `<span class="pill danger">AI 未就绪</span> ${escapeHtml(status.error || '未知错误')}`
+}
+
 const renderGptLibrary = (library) => {
   state.gptSovits.library = library
 
@@ -512,6 +523,22 @@ const testGptSovitsService = async () => {
   setStatus(payload.ok ? 'GPT-SoVITS 服务可达' : 'GPT-SoVITS 服务未启动')
 }
 
+const testAiService = async () => {
+  setStatus('正在检测 AI 连通性...')
+  await saveConfig()
+  const status = await fetchJson('/api/ai/status')
+  renderAiStatus(status)
+
+  if (!status.ok) {
+    setStatus('AI 尚未配置完成')
+    return
+  }
+
+  const payload = await fetchJson('/api/ai/test', { method: 'POST' })
+  renderAiStatus({ ok: payload.result.ok, model: state.config.ai.model, apiBaseUrl: state.config.ai.apiBaseUrl })
+  setStatus(payload.result.ok ? 'AI 连通性正常' : 'AI 测试失败')
+}
+
 const scanGptSovitsLibrary = async () => {
   setStatus('正在扫描 GPT-SoVITS 模型库...')
   const rootDir = document.getElementById('gptRootDir').value
@@ -563,6 +590,7 @@ document.getElementById('previewDeckButton').addEventListener('click', () => pre
 document.getElementById('testGptSovitsButton').addEventListener('click', () => testGptSovitsService().catch((error) => renderGptSovitsStatus({ ok: false, error: error.message, endpoint: document.getElementById('gptApiEndpoint').value })))
 document.getElementById('scanLibraryButton').addEventListener('click', () => scanGptSovitsLibrary().catch((error) => setStatus(`扫描模型库失败：${error.message}`)))
 document.getElementById('applyWeightButton').addEventListener('click', applyCurrentCharacterWeight)
+document.getElementById('testAiButton').addEventListener('click', () => testAiService().catch((error) => setStatus(`AI 测试失败：${error.message}`)))
 document.getElementById('planTaskButton').addEventListener('click', () => buildTaskPlan().catch((error) => setStatus(`生成任务计划失败：${error.message}`)))
 document.getElementById('runTaskButton').addEventListener('click', () => runTask().catch((error) => setStatus(`启动任务失败：${error.message}`)))
 
@@ -576,6 +604,9 @@ await loadAnkiDecks().catch(() => {
 })
 await scanGptSovitsLibrary().catch((error) => {
   document.getElementById('gptSovitsStatusPanel').innerHTML = `<span class="pill danger">扫描失败</span> ${escapeHtml(error.message)}`
+})
+await fetchJson('/api/ai/status').then(renderAiStatus).catch(() => {
+  renderAiStatus({ ok: false, error: '无法读取 AI 状态' })
 })
 await refreshTaskStatus().catch(() => {})
 await refreshLogs()

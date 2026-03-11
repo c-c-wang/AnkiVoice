@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync } from 'node:fs'
 import { unlink } from 'node:fs/promises'
 import { join } from 'node:path'
+import { chooseReferenceByAi, chooseVoiceByAi } from './ai-service'
 import {
   findNotes,
   getNotesInfo,
@@ -206,6 +207,11 @@ const getCharacterWeight = (config: Awaited<ReturnType<typeof loadConfig>>, char
   return typeof value === 'number' && Number.isFinite(value) ? value : 1
 }
 
+const getWeightedCharacter = (
+  candidates: CharacterLibraryItem[],
+  config: Awaited<ReturnType<typeof loadConfig>>
+) => (config.gptSovits.randomModelEnabled ? weightedPick(candidates, (candidate) => getCharacterWeight(config, candidate.key)) : candidates[0])
+
 const pickModelForCharacter = (
   character: CharacterLibraryItem,
   config: Awaited<ReturnType<typeof loadConfig>>
@@ -247,6 +253,88 @@ const pickReferenceForCharacter = (
   return randomPick(candidates)
 }
 
+const chooseCharacterAndModel = async (
+  item: GenerationTaskItem,
+  candidates: CharacterLibraryItem[],
+  config: Awaited<ReturnType<typeof loadConfig>>
+) => {
+  if (!config.ai.enabledModelSelection) {
+    const character = getWeightedCharacter(candidates, config)
+    return {
+      character,
+      model: pickModelForCharacter(character, config),
+      reason: 'fallback'
+    }
+  }
+
+  try {
+    const aiChoice = await chooseVoiceByAi({
+      text: item.text,
+      rolePrompt: config.ai.rolePrompt,
+      candidates
+    })
+    const character = candidates.find((candidate) => candidate.key === aiChoice.characterKey) || getWeightedCharacter(candidates, config)
+    const model =
+      character.models.find((candidateModel) => candidateModel.key === aiChoice.modelKey) ||
+      pickModelForCharacter(character, config)
+
+    return {
+      character,
+      model,
+      reason: aiChoice.reason || 'ai'
+    }
+  } catch {
+    const character = getWeightedCharacter(candidates, config)
+    return {
+      character,
+      model: pickModelForCharacter(character, config),
+      reason: 'ai-fallback'
+    }
+  }
+}
+
+const chooseReferenceForItem = async (
+  item: GenerationTaskItem,
+  character: CharacterLibraryItem,
+  config: Awaited<ReturnType<typeof loadConfig>>
+) => {
+  if (!config.ai.enabledReferenceSelection) {
+    const reference = pickReferenceForCharacter(character, config)
+    return {
+      reference,
+      emotion: reference?.emotion || config.voiceLibrary.selectedEmotion || config.gptSovits.referenceAudioEmotion || 'neutral',
+      reason: 'fallback'
+    }
+  }
+
+  try {
+    const aiChoice = await chooseReferenceByAi({
+      text: item.text,
+      referencePrompt: config.ai.referencePrompt,
+      character,
+      references: character.referenceAudios
+    })
+    const sameEmotion = aiChoice.emotion ? character.referenceAudios.filter((candidate) => candidate.emotion === aiChoice.emotion) : []
+    const reference =
+      character.referenceAudios.find((candidate) => candidate.key === aiChoice.referenceKey) ||
+      sameEmotion[0] ||
+      pickReferenceForCharacter(character, config)
+
+    return {
+      reference,
+      emotion: aiChoice.emotion || reference?.emotion || 'neutral',
+      reason: aiChoice.reason || 'ai'
+    }
+  } catch {
+    const reference = pickReferenceForCharacter(character, config)
+    return {
+      reference,
+      emotion: reference?.emotion || config.voiceLibrary.selectedEmotion || config.gptSovits.referenceAudioEmotion || 'neutral',
+      reason: 'ai-fallback'
+    }
+  }
+}
+
 const assignVoices = async (items: GenerationTaskItem[], config: Awaited<ReturnType<typeof loadConfig>>) => {
   const library = await scanGptSovitsLibrary(config.gptSovits.rootDir)
   const candidates = filterCharacterCandidates(library, config)
@@ -258,12 +346,8 @@ const assignVoices = async (items: GenerationTaskItem[], config: Awaited<ReturnT
   const groups = new Map<string, ExecutionGroup>()
 
   for (const item of items) {
-    const character = config.gptSovits.randomModelEnabled
-      ? weightedPick(candidates, (candidate) => getCharacterWeight(config, candidate.key))
-      : candidates[0]
-
-    const model = pickModelForCharacter(character, config)
-    const reference = pickReferenceForCharacter(character, config)
+    const { character, model, reason: modelReason } = await chooseCharacterAndModel(item, candidates, config)
+    const { reference, emotion, reason: referenceReason } = await chooseReferenceForItem(item, character, config)
 
     if (!reference) {
       throw new Error(`角色 ${character.name} 没有可用参考音频。`)
@@ -275,7 +359,18 @@ const assignVoices = async (items: GenerationTaskItem[], config: Awaited<ReturnT
     item.assignedModelName = model?.displayName || character.name
     item.assignedReferenceKey = reference.key
     item.assignedReferenceName = reference.displayName
-    item.assignedEmotion = reference.emotion
+    item.assignedEmotion = emotion || reference.emotion
+
+    await writeLog('info', 'Assigned voice for item', {
+      noteId: item.noteId,
+      targetField: item.targetField,
+      character: character.name,
+      model: model?.displayName || '',
+      reference: reference.displayName,
+      emotion: item.assignedEmotion,
+      modelReason,
+      referenceReason
+    })
 
     const groupKey = `${character.key}::${model?.key || 'no-model'}`
     const existingGroup = groups.get(groupKey)

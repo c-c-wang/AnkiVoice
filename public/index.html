@@ -201,6 +201,10 @@
         <section id="ai" class="panel">
           <article class="card form-card">
             <h2>AI 配置</h2>
+            <div class="toolbar">
+              <button id="testAiButton">测试 AI 连通性</button>
+            </div>
+            <div id="aiStatusPanel" class="status-panel">等待 AI 配置检测...</div>
             <label> API Base URL <input id="apiBaseUrl" /></label>
             <label> API Key <input id="apiKey" type="password" placeholder="建议保存在本地，不提交到 git" /></label>
             <label> 模型名称 <input id="aiModel" /></label>
