@@ -9,6 +9,10 @@ const state = {
   gptSovits: {
     status: null,
     library: null
+  },
+  task: {
+    status: null,
+    plan: null
   }
 }
 
@@ -320,6 +324,43 @@ const renderGptLibrary = (library) => {
   syncSeriesOptions()
 }
 
+const renderTaskStatus = (task) => {
+  state.task.status = task
+  const panel = document.getElementById('taskStatusPanel')
+
+  if (!task || task.phase === 'idle') {
+    panel.innerHTML = '等待任务开始...'
+    return
+  }
+
+  const typeClass = task.phase === 'completed' ? 'success' : task.phase === 'failed' ? 'danger' : ''
+  panel.innerHTML = `<span class="pill ${typeClass}">状态：${escapeHtml(task.phase)}</span> ${escapeHtml(task.message)} · ${escapeHtml(task.processed)}/${escapeHtml(task.total)} · 成功 ${escapeHtml(task.success)} · 失败 ${escapeHtml(task.failed)} · 跳过 ${escapeHtml(task.skipped)}`
+}
+
+const renderTaskPlan = (plan) => {
+  state.task.plan = plan
+  document.getElementById('taskPlanSummary').innerHTML = [
+    `模式：<strong>${escapeHtml(plan.mode)}</strong>`,
+    `卡组：<strong>${escapeHtml(plan.deck)}</strong>`,
+    `本次计划处理：<strong>${escapeHtml(plan.totalItems)}</strong>`,
+    `跳过：<strong>${escapeHtml(plan.skippedItems)}</strong>`
+  ].join(' · ')
+
+  document.getElementById('taskPlanItems').innerHTML = plan.items.length
+    ? plan.items
+        .map(
+          (item) => `
+            <article class="mini-card">
+              <strong>笔记 ${escapeHtml(item.noteId)}</strong>
+              <div class="muted">${escapeHtml(item.sourceField)} → ${escapeHtml(item.targetField)}</div>
+              <div>${escapeHtml(item.text.slice(0, 140))}</div>
+            </article>
+          `
+        )
+        .join('')
+    : '<div class="muted">当前配置下没有可生成的条目。</div>'
+}
+
 const collectConfig = () => {
   const nextConfig = structuredClone(state.config)
 
@@ -421,6 +462,35 @@ const scanGptSovitsLibrary = async () => {
   setStatus('模型库扫描完成')
 }
 
+const refreshTaskStatus = async () => {
+  const payload = await fetchJson('/api/tasks/status')
+  renderTaskStatus(payload.task)
+}
+
+const buildTaskPlan = async () => {
+  setStatus('正在生成任务计划...')
+  await saveConfig()
+  const limit = Number(document.getElementById('taskLimit').value || '1')
+  const payload = await fetchJson(`/api/tasks/plan?limit=${encodeURIComponent(limit)}`)
+  renderTaskPlan(payload.plan)
+  setStatus('任务计划已更新')
+}
+
+const runTask = async () => {
+  setStatus('正在启动生成任务...')
+  await saveConfig()
+  const limit = Number(document.getElementById('taskLimit').value || '1')
+  const payload = await fetchJson('/api/tasks/run', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({ limit })
+  })
+  renderTaskStatus(payload.task)
+  setStatus('任务已启动')
+}
+
 document.getElementById('selectedLanguage').addEventListener('change', syncSeriesOptions)
 document.getElementById('selectedSeries').addEventListener('change', syncCharacterOptions)
 document.getElementById('selectedCharacter').addEventListener('change', syncModelOptions)
@@ -434,6 +504,8 @@ document.getElementById('loadDecksButton').addEventListener('click', () => loadA
 document.getElementById('previewDeckButton').addEventListener('click', () => previewCurrentDeck().catch((error) => setStatus(`预览卡组失败：${error.message}`)))
 document.getElementById('testGptSovitsButton').addEventListener('click', () => testGptSovitsService().catch((error) => renderGptSovitsStatus({ ok: false, error: error.message, endpoint: document.getElementById('gptApiEndpoint').value })))
 document.getElementById('scanLibraryButton').addEventListener('click', () => scanGptSovitsLibrary().catch((error) => setStatus(`扫描模型库失败：${error.message}`)))
+document.getElementById('planTaskButton').addEventListener('click', () => buildTaskPlan().catch((error) => setStatus(`生成任务计划失败：${error.message}`)))
+document.getElementById('runTaskButton').addEventListener('click', () => runTask().catch((error) => setStatus(`启动任务失败：${error.message}`)))
 
 bindTabs()
 await loadBootstrap()
@@ -446,5 +518,9 @@ await loadAnkiDecks().catch(() => {
 await scanGptSovitsLibrary().catch((error) => {
   document.getElementById('gptSovitsStatusPanel').innerHTML = `<span class="pill danger">扫描失败</span> ${escapeHtml(error.message)}`
 })
+await refreshTaskStatus().catch(() => {})
 await refreshLogs()
 setInterval(refreshLogs, 1500)
+setInterval(() => {
+  refreshTaskStatus().catch(() => {})
+}, 2000)

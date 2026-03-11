@@ -162,14 +162,28 @@
         </section>
 
         <section id="tasks" class="panel">
-          <article class="card">
+          <article class="card form-card">
             <h2>生成任务</h2>
+            <div class="toolbar">
+              <button id="planTaskButton">预估任务</button>
+              <button id="runTaskButton" class="secondary">开始生成</button>
+            </div>
+            <label>
+              本次最多处理条目数
+              <input id="taskLimit" type="number" min="1" max="100" value="1" />
+            </label>
+            <div id="taskStatusPanel" class="status-panel">等待任务开始...</div>
             <ul>
               <li>将保留 JLPT 多例句 `Example1..N -> Audio1..N` 兼容逻辑</li>
               <li>将保留绿宝书单字段例句 -> 单字段音频逻辑</li>
               <li>后续会按角色分组批量生成，减少重复切模</li>
               <li>后续会先本地缓存，再统一写回 Anki</li>
             </ul>
+          </article>
+          <article class="card">
+            <h2>任务预览</h2>
+            <div id="taskPlanSummary" class="muted">尚未生成任务计划。</div>
+            <div id="taskPlanItems" class="list-grid"></div>
           </article>
         </section>
 

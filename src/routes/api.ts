@@ -4,6 +4,7 @@ import { getBootstrapPayload } from '../services/bootstrap-service'
 import { loadConfig, saveConfig } from '../services/config-service'
 import { getGptSovitsStatus, scanGptSovitsLibrary } from '../services/gpt-sovits-service'
 import { readRecentLogs, writeLog } from '../services/log-service'
+import { buildGenerationPlan, getCurrentTask, startGenerationTask } from '../services/task-service'
 
 export const apiRoutes = new Elysia({ prefix: '/api' })
   .get('/health', () => ({ ok: true, service: 'anki-voice' }))
@@ -73,6 +74,44 @@ export const apiRoutes = new Elysia({ prefix: '/api' })
       }
     }
   })
+  .get('/tasks/status', async () => ({ ok: true, task: getCurrentTask() }))
+  .get('/tasks/plan', async ({ query, set }) => {
+    try {
+      const limit = Number(typeof query.limit === 'string' ? query.limit : 5)
+      return {
+        ok: true,
+        plan: await buildGenerationPlan(Number.isNaN(limit) ? 5 : limit)
+      }
+    } catch (error) {
+      set.status = 500
+      return {
+        ok: false,
+        error: error instanceof Error ? error.message : String(error)
+      }
+    }
+  })
+  .post(
+    '/tasks/run',
+    async ({ body, set }) => {
+      try {
+        return {
+          ok: true,
+          task: await startGenerationTask(body.limit)
+        }
+      } catch (error) {
+        set.status = 500
+        return {
+          ok: false,
+          error: error instanceof Error ? error.message : String(error)
+        }
+      }
+    },
+    {
+      body: t.Object({
+        limit: t.Number({ minimum: 1, maximum: 100 })
+      })
+    }
+  )
   .post(
     '/config',
     async ({ body }) => {

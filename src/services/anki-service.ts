@@ -5,13 +5,13 @@ const ANKI_CONNECT_VERSION = 6
 const DEFAULT_TIMEOUT_MS = 8000
 const DEFAULT_PREVIEW_LIMIT = 8
 
-interface AnkiNoteInfo {
+export interface AnkiNoteInfo {
   noteId: number
   modelName: string
   fields: Record<string, { value: string }>
 }
 
-const stripHtml = (value: string) =>
+export const stripHtml = (value: string) =>
   value
     .replace(/<[^>]*>/g, ' ')
     .replace(/&nbsp;/g, ' ')
@@ -23,7 +23,7 @@ const truncate = (value: string, maxLength = 120) =>
 
 const escapeQueryValue = (value: string) => value.replace(/(["\\])/g, '\\$1')
 
-const buildDeckQuery = (deck: string, noteType?: string) => {
+export const buildDeckQuery = (deck: string, noteType?: string) => {
   const queryParts = [`deck:"${escapeQueryValue(deck)}"`]
 
   if (noteType) {
@@ -42,7 +42,7 @@ const resolveUrl = async (url?: string) => {
   return config.anki.ankiConnectUrl
 }
 
-const invokeAnki = async <TResult>(action: string, params: Record<string, unknown> = {}, url?: string) => {
+export const invokeAnki = async <TResult>(action: string, params: Record<string, unknown> = {}, url?: string) => {
   const targetUrl = await resolveUrl(url)
   const controller = new AbortController()
   const timeoutId = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS)
@@ -185,6 +185,23 @@ export const getModelNames = async (url?: string) => {
 
 export const getModelFieldNames = async (modelName: string, url?: string) =>
   invokeAnki<string[]>('modelFieldNames', { modelName }, url)
+
+export const findNotes = async (options: { deck: string; noteType?: string; url?: string }) =>
+  invokeAnki<number[]>('findNotes', { query: buildDeckQuery(options.deck, options.noteType) }, options.url)
+
+export const getNotesInfo = async (noteIds: number[], url?: string) => {
+  if (noteIds.length === 0) {
+    return [] as AnkiNoteInfo[]
+  }
+
+  return invokeAnki<AnkiNoteInfo[]>('notesInfo', { notes: noteIds }, url)
+}
+
+export const storeMediaFile = async (filename: string, path: string, url?: string) =>
+  invokeAnki<string>('storeMediaFile', { filename, path }, url)
+
+export const updateNoteField = async (noteId: number, fieldName: string, value: string, url?: string) =>
+  invokeAnki('updateNoteFields', { note: { id: noteId, fields: { [fieldName]: value } } }, url)
 
 export const getDeckPreview = async (options: {
   deck: string

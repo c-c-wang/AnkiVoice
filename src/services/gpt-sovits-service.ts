@@ -15,6 +15,9 @@ import type {
 const AUDIO_EXTENSIONS = new Set(['.wav', '.ogg', '.mp3', '.flac', '.m4a', '.aac'])
 const MODEL_EXTENSIONS = new Set(['.ckpt', '.pth', '.yaml', '.yml'])
 const IGNORED_DIRECTORIES = new Set(['models', '__pycache__', '.git'])
+const LIBRARY_CACHE_TTL_MS = 30_000
+
+let cachedLibrary: { key: string; at: number; value: GptSovitsLibraryScanResult } | null = null
 
 const normalizeToken = (value: string) =>
   value
@@ -338,6 +341,11 @@ export const scanGptSovitsLibrary = async (rootDir?: string): Promise<GptSovitsL
   const config = await loadConfig()
   const resolvedRoot = rootDir || config.gptSovits.rootDir
   const characterVoiceRoot = getCharacterVoiceRoot(resolvedRoot)
+  const cacheKey = characterVoiceRoot
+
+  if (cachedLibrary && cachedLibrary.key === cacheKey && Date.now() - cachedLibrary.at < LIBRARY_CACHE_TTL_MS) {
+    return cachedLibrary.value
+  }
 
   if (!existsSync(characterVoiceRoot)) {
     throw new Error(`未找到 CharacterVoice 目录：${characterVoiceRoot}`)
@@ -380,7 +388,7 @@ export const scanGptSovitsLibrary = async (rootDir?: string): Promise<GptSovitsL
     0
   )
 
-  return {
+  const result = {
     rootDir: resolvedRoot,
     characterVoiceRoot,
     languages: languages.sort(compareByName),
@@ -393,6 +401,14 @@ export const scanGptSovitsLibrary = async (rootDir?: string): Promise<GptSovitsL
       referenceAudioCount
     }
   }
+
+  cachedLibrary = {
+    key: cacheKey,
+    at: Date.now(),
+    value: result
+  }
+
+  return result
 }
 
 export const getGptSovitsStatus = async (endpoint?: string): Promise<GptSovitsServiceStatus> => {
@@ -413,4 +429,121 @@ export const getGptSovitsStatus = async (endpoint?: string): Promise<GptSovitsSe
       error: error instanceof Error ? error.message : String(error)
     }
   }
+}
+
+const deriveApiBase = (endpoint: string) => {
+  const url = new URL(endpoint)
+  return `${url.protocol}//${url.host}`
+}
+
+const normalizeReferenceKey = (value: string) => value.replaceAll('\\', '/').replaceAll('//', '/')
+
+export const resolveVoiceSelection = async (options: {
+  rootDir?: string
+  modelKey?: string
+  referenceKey?: string
+  language?: string
+  series?: string
+  character?: string
+  preferredEmotion?: string
+}) => {
+  const library = await scanGptSovitsLibrary(options.rootDir)
+  const character = library.languages
+    .flatMap((language) => language.series)
+    .flatMap((series) => series.characters)
+    .find((item) => {
+      if (options.character && item.name !== options.character) {
+        return false
+      }
+      if (options.series && item.series !== options.series) {
+        return false
+      }
+      if (options.language && item.language !== options.language) {
+        return false
+      }
+      return true
+    })
+
+  if (!character) {
+    throw new Error('未找到当前选择的角色，请先在模型库页完成四级选择。')
+  }
+
+  const model =
+    character.models.find((item) => item.key === options.modelKey) ||
+    character.models[0] ||
+    null
+
+  const referenceAudio =
+    character.referenceAudios.find((item) => item.key === options.referenceKey) ||
+    character.referenceAudios.find((item) => item.emotion === options.preferredEmotion) ||
+    character.referenceAudios[0] ||
+    null
+
+  return {
+    library,
+    character,
+    model,
+    referenceAudio,
+    modelAbsolute: model
+      ? {
+          ckptPath: model.ckptPath ? join(library.characterVoiceRoot, model.ckptPath) : '',
+          pthPath: model.pthPath ? join(library.characterVoiceRoot, model.pthPath) : '',
+          yamlPath: model.yamlPath ? join(library.characterVoiceRoot, model.yamlPath) : ''
+        }
+      : null,
+    referenceAbsolutePath: referenceAudio ? join(library.characterVoiceRoot, normalizeReferenceKey(referenceAudio.relativePath)) : ''
+  }
+}
+
+export const switchGptSovitsWeights = async (endpoint: string, weights: { ckptPath?: string; pthPath?: string }) => {
+  const apiBase = deriveApiBase(endpoint)
+
+  if (weights.ckptPath) {
+    const response = await fetch(`${apiBase}/set_gpt_weights?weights_path=${encodeURIComponent(weights.ckptPath)}`)
+    if (!response.ok) {
+      throw new Error(`切换 GPT 权重失败：HTTP ${response.status}`)
+    }
+  }
+
+  if (weights.pthPath) {
+    const response = await fetch(`${apiBase}/set_sovits_weights?weights_path=${encodeURIComponent(weights.pthPath)}`)
+    if (!response.ok) {
+      throw new Error(`切换 SoVITS 权重失败：HTTP ${response.status}`)
+    }
+  }
+}
+
+export const synthesizeSpeechToFile = async (options: {
+  endpoint: string
+  text: string
+  textLanguage: string
+  referenceAudioPath: string
+  promptLanguage: string
+  promptText: string
+  outputPath: string
+}) => {
+  const response = await fetch(options.endpoint, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      text: options.text,
+      text_lang: options.textLanguage,
+      ref_audio_path: options.referenceAudioPath,
+      prompt_text: options.promptText,
+      prompt_lang: options.promptLanguage,
+      streaming_mode: false
+    })
+  })
+
+  if (!response.ok) {
+    const message = await response.text()
+    throw new Error(`TTS 生成失败：HTTP ${response.status} ${message}`)
+  }
+
+  const arrayBuffer = await response.arrayBuffer()
+  await Bun.write(options.outputPath, arrayBuffer)
+
+  return options.outputPath
 }
