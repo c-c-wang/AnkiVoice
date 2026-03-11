@@ -7,3 +7,9 @@ logs/*.log
 logs/*.ndjson
 tmp/
 dist/
+template/
+template_en/
+presets.toml
+To Do.md
+old todo.md
+角色语音_英配.txt
