@@ -39,6 +39,9 @@ export const defaultConfig: AppConfig = {
     selectedLanguage: '',
     selectedSeries: '',
     selectedCharacter: '',
-    selectedReferenceAudio: ''
+    selectedModel: '',
+    selectedReferenceAudio: '',
+    selectedEmotion: 'neutral',
+    characterWeights: {}
   }
 }

@@ -96,20 +96,68 @@
         <section id="models" class="panel">
           <article class="card form-card">
             <h2>GPT-SoVITS 模型库</h2>
+            <div class="toolbar">
+              <button id="scanLibraryButton">扫描模型库</button>
+              <button id="testGptSovitsButton" class="secondary">测试 GPT-SoVITS 服务</button>
+            </div>
+            <div id="gptSovitsStatusPanel" class="status-panel">等待扫描模型库...</div>
             <label> GPT-SoVITS 根目录 <input id="gptRootDir" /></label>
             <label> API Endpoint <input id="gptApiEndpoint" /></label>
             <div class="grid two">
               <label> 生成语言 <input id="textLanguage" /></label>
               <label> 参考语言 <input id="promptLanguage" /></label>
-              <label> 默认情绪 <input id="referenceAudioEmotion" /></label>
-              <label> 一级语言筛选 <input id="selectedLanguage" placeholder="例如 EN / JP / ZH" /></label>
-              <label> 二级作品筛选 <input id="selectedSeries" placeholder="例如 HSR" /></label>
-              <label> 三级角色筛选 <input id="selectedCharacter" placeholder="例如 白露" /></label>
-              <label> 四级参考音频 <input id="selectedReferenceAudio" placeholder="例如 neutral.wav" /></label>
+              <label>
+                默认情绪
+                <select id="referenceAudioEmotion">
+                  <option value="neutral">neutral</option>
+                </select>
+              </label>
+              <label>
+                一级语言
+                <select id="selectedLanguage">
+                  <option value="">请先扫描模型库</option>
+                </select>
+              </label>
+              <label>
+                二级作品/游戏/动漫
+                <select id="selectedSeries">
+                  <option value="">请先选择语言</option>
+                </select>
+              </label>
+              <label>
+                三级角色
+                <select id="selectedCharacter">
+                  <option value="">请先选择作品</option>
+                </select>
+              </label>
+              <label>
+                模型选择
+                <select id="selectedModel">
+                  <option value="">请先选择角色</option>
+                </select>
+              </label>
+              <label>
+                四级参考音频
+                <select id="selectedReferenceAudio">
+                  <option value="">请先选择角色</option>
+                </select>
+              </label>
+              <label>
+                参考音频情绪
+                <select id="selectedEmotion">
+                  <option value="neutral">neutral</option>
+                </select>
+              </label>
             </div>
             <label class="checkbox"><input type="checkbox" id="fallbackCliEnabled" /> 扫描失败时允许 CLI 降级</label>
             <label class="checkbox"><input type="checkbox" id="randomModelEnabled" /> 随机角色模型</label>
             <label class="checkbox"><input type="checkbox" id="randomReferenceEnabled" /> 随机参考音频</label>
+          </article>
+          <article class="card">
+            <h2>模型库概览</h2>
+            <div id="gptLibrarySummary" class="muted">尚未扫描模型库。</div>
+            <div id="gptLibraryWarnings" class="pill-row"></div>
+            <div id="gptLibraryDetails" class="list-grid"></div>
           </article>
         </section>
 

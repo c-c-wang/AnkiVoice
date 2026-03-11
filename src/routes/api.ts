@@ -2,6 +2,7 @@ import { Elysia, t } from 'elysia'
 import { getAnkiStatus, getDeckNames, getDeckPreview, getModelFieldNames, getModelNames } from '../services/anki-service'
 import { getBootstrapPayload } from '../services/bootstrap-service'
 import { loadConfig, saveConfig } from '../services/config-service'
+import { getGptSovitsStatus, scanGptSovitsLibrary } from '../services/gpt-sovits-service'
 import { readRecentLogs, writeLog } from '../services/log-service'
 
 export const apiRoutes = new Elysia({ prefix: '/api' })
@@ -45,6 +46,24 @@ export const apiRoutes = new Elysia({ prefix: '/api' })
       return {
         ok: true,
         preview
+      }
+    } catch (error) {
+      set.status = 500
+      return {
+        ok: false,
+        error: error instanceof Error ? error.message : String(error)
+      }
+    }
+  })
+  .get('/gpt-sovits/status', async ({ query }) =>
+    getGptSovitsStatus(typeof query.endpoint === 'string' ? query.endpoint : undefined)
+  )
+  .get('/gpt-sovits/library', async ({ query, set }) => {
+    try {
+      const library = await scanGptSovitsLibrary(typeof query.rootDir === 'string' ? query.rootDir : undefined)
+      return {
+        ok: true,
+        library
       }
     } catch (error) {
       set.status = 500
@@ -115,7 +134,10 @@ export const apiRoutes = new Elysia({ prefix: '/api' })
               selectedLanguage: t.Optional(t.String()),
               selectedSeries: t.Optional(t.String()),
               selectedCharacter: t.Optional(t.String()),
-              selectedReferenceAudio: t.Optional(t.String())
+              selectedModel: t.Optional(t.String()),
+              selectedReferenceAudio: t.Optional(t.String()),
+              selectedEmotion: t.Optional(t.String()),
+              characterWeights: t.Optional(t.Record(t.String(), t.Number()))
             })
           )
         })

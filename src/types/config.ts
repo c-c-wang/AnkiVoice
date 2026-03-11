@@ -39,6 +39,9 @@ export interface AppConfig {
     selectedLanguage: string
     selectedSeries: string
     selectedCharacter: string
+    selectedModel: string
     selectedReferenceAudio: string
+    selectedEmotion: string
+    characterWeights: Record<string, number>
   }
 }

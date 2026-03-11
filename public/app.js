@@ -5,6 +5,10 @@ const state = {
     status: null,
     decks: [],
     preview: null
+  },
+  gptSovits: {
+    status: null,
+    library: null
   }
 }
 
@@ -35,7 +39,9 @@ const fields = {
   selectedLanguage: ['voiceLibrary', 'selectedLanguage'],
   selectedSeries: ['voiceLibrary', 'selectedSeries'],
   selectedCharacter: ['voiceLibrary', 'selectedCharacter'],
-  selectedReferenceAudio: ['voiceLibrary', 'selectedReferenceAudio']
+  selectedModel: ['voiceLibrary', 'selectedModel'],
+  selectedReferenceAudio: ['voiceLibrary', 'selectedReferenceAudio'],
+  selectedEmotion: ['voiceLibrary', 'selectedEmotion']
 }
 
 const setStatus = (text) => {
@@ -99,9 +105,8 @@ const renderMeta = (meta) => {
     .join('')
 }
 
-const renderSelectOptions = (elementId, values, selectedValue, placeholder) => {
+const renderSelectOptions = (elementId, values, selectedValue, placeholder, mapLabel) => {
   const element = document.getElementById(elementId)
-
   element.innerHTML = ''
 
   const placeholderOption = document.createElement('option')
@@ -112,13 +117,13 @@ const renderSelectOptions = (elementId, values, selectedValue, placeholder) => {
   values.forEach((value) => {
     const option = document.createElement('option')
     option.value = value
-    option.textContent = value
+    option.textContent = mapLabel ? mapLabel(value) : value
     option.selected = value === selectedValue
     element.appendChild(option)
   })
 
   if (!values.includes(selectedValue || '')) {
-    element.value = ''
+    element.value = values[0] || ''
   }
 }
 
@@ -203,6 +208,118 @@ const renderAnkiPreview = (preview) => {
   renderSelectOptions('selectedNoteType', preview.noteTypes, document.getElementById('selectedNoteType').value, '自动/全部模型')
 }
 
+const getCurrentLanguageNode = () =>
+  state.gptSovits.library?.languages.find((language) => language.name === document.getElementById('selectedLanguage').value)
+
+const getCurrentSeriesNode = () =>
+  getCurrentLanguageNode()?.series.find((series) => series.name === document.getElementById('selectedSeries').value)
+
+const getCurrentCharacterNode = () =>
+  getCurrentSeriesNode()?.characters.find((character) => character.name === document.getElementById('selectedCharacter').value)
+
+const syncEmotionOptions = () => {
+  const character = getCurrentCharacterNode()
+  const configEmotion = document.getElementById('selectedEmotion').value || state.config?.voiceLibrary?.selectedEmotion || 'neutral'
+  const emotions = character?.availableEmotions?.length ? character.availableEmotions : ['neutral']
+
+  renderSelectOptions('selectedEmotion', emotions, configEmotion, '请选择情绪')
+  renderSelectOptions('referenceAudioEmotion', emotions, document.getElementById('referenceAudioEmotion').value || state.config?.gptSovits?.referenceAudioEmotion || 'neutral', '请选择默认情绪')
+}
+
+const syncReferenceAudioOptions = () => {
+  const character = getCurrentCharacterNode()
+  const referenceItems = character?.referenceAudios || []
+  renderSelectOptions(
+    'selectedReferenceAudio',
+    referenceItems.map((item) => item.key),
+    document.getElementById('selectedReferenceAudio').value || state.config?.voiceLibrary?.selectedReferenceAudio,
+    '请选择参考音频',
+    (key) => {
+      const item = referenceItems.find((entry) => entry.key === key)
+      return item ? `${item.displayName} · ${item.emotion}` : key
+    }
+  )
+  syncEmotionOptions()
+}
+
+const syncModelOptions = () => {
+  const character = getCurrentCharacterNode()
+  const models = character?.models || []
+  renderSelectOptions(
+    'selectedModel',
+    models.map((item) => item.key),
+    document.getElementById('selectedModel').value || state.config?.voiceLibrary?.selectedModel,
+    '请选择模型',
+    (key) => {
+      const model = models.find((entry) => entry.key === key)
+      return model ? `${model.displayName} · ${model.source}` : key
+    }
+  )
+  syncReferenceAudioOptions()
+}
+
+const syncCharacterOptions = () => {
+  const series = getCurrentSeriesNode()
+  const characters = series?.characters || []
+  renderSelectOptions('selectedCharacter', characters.map((item) => item.name), document.getElementById('selectedCharacter').value || state.config?.voiceLibrary?.selectedCharacter, '请选择角色')
+  syncModelOptions()
+}
+
+const syncSeriesOptions = () => {
+  const language = getCurrentLanguageNode()
+  const seriesItems = language?.series || []
+  renderSelectOptions('selectedSeries', seriesItems.map((item) => item.name), document.getElementById('selectedSeries').value || state.config?.voiceLibrary?.selectedSeries, '请选择作品/游戏/动漫')
+  syncCharacterOptions()
+}
+
+const renderGptSovitsStatus = (status) => {
+  state.gptSovits.status = status
+  const panel = document.getElementById('gptSovitsStatusPanel')
+
+  if (status.ok) {
+    panel.innerHTML = `<span class="pill success">服务可达</span> ${escapeHtml(status.endpoint)} · HTTP ${escapeHtml(status.statusCode)}`
+    return
+  }
+
+  panel.innerHTML = `<span class="pill danger">服务未启动</span> ${escapeHtml(status.error || '未知错误')}`
+}
+
+const renderGptLibrary = (library) => {
+  state.gptSovits.library = library
+
+  document.getElementById('gptLibrarySummary').innerHTML = [
+    `扫描目录：<strong>${escapeHtml(library.characterVoiceRoot)}</strong>`,
+    `语言：<strong>${escapeHtml(library.stats.languageCount)}</strong>`,
+    `作品：<strong>${escapeHtml(library.stats.seriesCount)}</strong>`,
+    `角色：<strong>${escapeHtml(library.stats.characterCount)}</strong>`,
+    `模型：<strong>${escapeHtml(library.stats.modelCount)}</strong>`,
+    `参考音频：<strong>${escapeHtml(library.stats.referenceAudioCount)}</strong>`
+  ].join(' · ')
+
+  document.getElementById('gptLibraryWarnings').innerHTML = library.warnings.length
+    ? library.warnings.slice(0, 10).map((warning) => `<span class="pill">${escapeHtml(warning)}</span>`).join('')
+    : '<span class="pill success">未发现明显扫描问题</span>'
+
+  const details = []
+  library.languages.forEach((language) => {
+    language.series.forEach((series) => {
+      series.characters.slice(0, 2).forEach((character) => {
+        details.push(`
+          <article class="mini-card">
+            <strong>${escapeHtml(language.name)} / ${escapeHtml(series.name)} / ${escapeHtml(character.name)}</strong>
+            <div class="muted">模型 ${escapeHtml(character.models.length)} 个 · 参考音频 ${escapeHtml(character.referenceAudios.length)} 个</div>
+            <div>${escapeHtml(character.availableEmotions.join(', ') || 'neutral')}</div>
+          </article>
+        `)
+      })
+    })
+  })
+  document.getElementById('gptLibraryDetails').innerHTML = details.join('') || '<div class="muted">当前没有扫描到角色数据。</div>'
+
+  renderSelectOptions('selectedLanguage', library.languages.map((item) => item.name), document.getElementById('selectedLanguage').value || state.config?.voiceLibrary?.selectedLanguage, '请选择语言')
+  syncSeriesOptions()
+}
+
 const collectConfig = () => {
   const nextConfig = structuredClone(state.config)
 
@@ -222,9 +339,7 @@ const collectConfig = () => {
 
 const loadBootstrap = async () => {
   setStatus('正在加载项目配置...')
-
   const payload = await fetchJson('/api/bootstrap')
-
   renderConfig(payload.config)
   renderMeta(payload.meta)
   setStatus('配置加载完成')
@@ -232,7 +347,6 @@ const loadBootstrap = async () => {
 
 const saveConfig = async () => {
   setStatus('正在保存配置...')
-
   const payload = await fetchJson('/api/config', {
     method: 'POST',
     headers: {
@@ -240,14 +354,12 @@ const saveConfig = async () => {
     },
     body: JSON.stringify(collectConfig())
   })
-
   renderConfig(payload.config)
   setStatus('配置已保存')
 }
 
 const refreshLogs = async () => {
   const payload = await fetchJson('/api/logs?limit=200')
-
   state.logs = payload.lines
   document.getElementById('logViewer').textContent = state.logs.join('\n') || '当前暂无日志'
 }
@@ -271,7 +383,7 @@ const loadAnkiDecks = async () => {
   const url = document.getElementById('ankiConnectUrl').value
   const payload = await fetchJson(`/api/anki/decks?url=${encodeURIComponent(url)}`)
   state.anki.decks = payload.decks
-  renderSelectOptions('selectedDeck', payload.decks, document.getElementById('selectedDeck').value, '请选择卡组')
+  renderSelectOptions('selectedDeck', payload.decks, document.getElementById('selectedDeck').value || state.config?.anki?.selectedDeck, '请选择卡组')
   setStatus(`已加载 ${payload.decks.length} 个卡组`)
 }
 
@@ -289,16 +401,39 @@ const previewCurrentDeck = async () => {
   const payload = await fetchJson(
     `/api/anki/deck-preview?deck=${encodeURIComponent(deck)}&noteType=${encodeURIComponent(noteType)}&limit=8&url=${encodeURIComponent(url)}`
   )
-
   renderAnkiPreview(payload.preview)
   setStatus('卡组预览已更新')
 }
+
+const testGptSovitsService = async () => {
+  setStatus('正在检测 GPT-SoVITS 服务...')
+  const endpoint = document.getElementById('gptApiEndpoint').value
+  const payload = await fetchJson(`/api/gpt-sovits/status?endpoint=${encodeURIComponent(endpoint)}`)
+  renderGptSovitsStatus(payload)
+  setStatus(payload.ok ? 'GPT-SoVITS 服务可达' : 'GPT-SoVITS 服务未启动')
+}
+
+const scanGptSovitsLibrary = async () => {
+  setStatus('正在扫描 GPT-SoVITS 模型库...')
+  const rootDir = document.getElementById('gptRootDir').value
+  const payload = await fetchJson(`/api/gpt-sovits/library?rootDir=${encodeURIComponent(rootDir)}`)
+  renderGptLibrary(payload.library)
+  setStatus('模型库扫描完成')
+}
+
+document.getElementById('selectedLanguage').addEventListener('change', syncSeriesOptions)
+document.getElementById('selectedSeries').addEventListener('change', syncCharacterOptions)
+document.getElementById('selectedCharacter').addEventListener('change', syncModelOptions)
+document.getElementById('selectedModel').addEventListener('change', syncReferenceAudioOptions)
+document.getElementById('selectedReferenceAudio').addEventListener('change', syncEmotionOptions)
 
 document.getElementById('saveAllButton').addEventListener('click', saveConfig)
 document.getElementById('demoLogButton').addEventListener('click', writeDemoLog)
 document.getElementById('testAnkiButton').addEventListener('click', () => testAnkiConnection().catch((error) => renderAnkiStatus({ ok: false, error: error.message, url: document.getElementById('ankiConnectUrl').value })))
 document.getElementById('loadDecksButton').addEventListener('click', () => loadAnkiDecks().catch((error) => setStatus(`读取卡组失败：${error.message}`)))
 document.getElementById('previewDeckButton').addEventListener('click', () => previewCurrentDeck().catch((error) => setStatus(`预览卡组失败：${error.message}`)))
+document.getElementById('testGptSovitsButton').addEventListener('click', () => testGptSovitsService().catch((error) => renderGptSovitsStatus({ ok: false, error: error.message, endpoint: document.getElementById('gptApiEndpoint').value })))
+document.getElementById('scanLibraryButton').addEventListener('click', () => scanGptSovitsLibrary().catch((error) => setStatus(`扫描模型库失败：${error.message}`)))
 
 bindTabs()
 await loadBootstrap()
@@ -307,6 +442,9 @@ await testAnkiConnection().catch((error) => {
 })
 await loadAnkiDecks().catch(() => {
   document.getElementById('ankiStatusPanel').insertAdjacentHTML('beforeend', ' · 卡组列表加载失败')
+})
+await scanGptSovitsLibrary().catch((error) => {
+  document.getElementById('gptSovitsStatusPanel').innerHTML = `<span class="pill danger">扫描失败</span> ${escapeHtml(error.message)}`
 })
 await refreshLogs()
 setInterval(refreshLogs, 1500)
