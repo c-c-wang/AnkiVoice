@@ -1,0 +1,9 @@
+node_modules/
+anki_tts_env/
+bun.lockb
+.env
+data/config.json
+logs/*.log
+logs/*.ndjson
+tmp/
+dist/

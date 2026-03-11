@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AnkiVoice</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar">
+        <div>
+          <h1>AnkiVoice</h1>
+          <p class="muted">Bun + Elysia 重写版控制台</p>
+        </div>
+        <nav class="tabs" id="tabs">
+          <button data-tab="overview" class="tab active">概览</button>
+          <button data-tab="anki" class="tab">Anki</button>
+          <button data-tab="models" class="tab">模型库</button>
+          <button data-tab="tasks" class="tab">生成任务</button>
+          <button data-tab="ai" class="tab">AI</button>
+          <button data-tab="logs" class="tab">日志</button>
+          <button data-tab="settings" class="tab">设置</button>
+        </nav>
+      </aside>
+
+      <main class="content">
+        <header class="topbar">
+          <div>
+            <strong id="projectName">AnkiVoice</strong>
+            <span class="muted" id="statusText">正在加载配置...</span>
+          </div>
+          <div class="actions">
+            <button id="saveAllButton">保存当前配置</button>
+            <button id="demoLogButton" class="secondary">写入测试日志</button>
+          </div>
+        </header>
+
+        <section id="overview" class="panel active">
+          <div class="grid two">
+            <article class="card">
+              <h2>当前阶段</h2>
+              <ul>
+                <li>已切换到 `Bun + Elysia` 项目结构</li>
+                <li>已提供多标签页网页控制台</li>
+                <li>已支持配置持久化与日志查看骨架</li>
+                <li>下一步接入 Anki / GPT-SoVITS 实际功能</li>
+              </ul>
+            </article>
+            <article class="card">
+              <h2>路径信息</h2>
+              <dl class="kv" id="metaInfo"></dl>
+            </article>
+          </div>
+        </section>
+
+        <section id="anki" class="panel">
+          <article class="card form-card">
+            <h2>Anki 配置</h2>
+            <label> AnkiConnect 地址 <input id="ankiConnectUrl" /></label>
+            <label> 目标卡组 <input id="selectedDeck" placeholder="例如：托福绿宝书" /></label>
+            <label> 笔记模型 <input id="selectedNoteType" placeholder="例如：TOEFL 绿宝书" /></label>
+            <div class="grid two">
+              <label> JLPT 源字段前缀 <input id="jlptSourceFieldPrefix" /></label>
+              <label> JLPT 目标音频前缀 <input id="jlptTargetFieldPrefix" /></label>
+              <label> 绿宝书例句字段 <input id="greenBookSourceField" /></label>
+              <label> 绿宝书音频字段 <input id="greenBookTargetField" /></label>
+            </div>
+            <label class="checkbox"><input type="checkbox" id="overwriteExistingAudio" /> 覆盖已有音频</label>
+          </article>
+        </section>
+
+        <section id="models" class="panel">
+          <article class="card form-card">
+            <h2>GPT-SoVITS 模型库</h2>
+            <label> GPT-SoVITS 根目录 <input id="gptRootDir" /></label>
+            <label> API Endpoint <input id="gptApiEndpoint" /></label>
+            <div class="grid two">
+              <label> 生成语言 <input id="textLanguage" /></label>
+              <label> 参考语言 <input id="promptLanguage" /></label>
+              <label> 默认情绪 <input id="referenceAudioEmotion" /></label>
+              <label> 一级语言筛选 <input id="selectedLanguage" placeholder="例如 EN / JP / ZH" /></label>
+              <label> 二级作品筛选 <input id="selectedSeries" placeholder="例如 HSR" /></label>
+              <label> 三级角色筛选 <input id="selectedCharacter" placeholder="例如 白露" /></label>
+              <label> 四级参考音频 <input id="selectedReferenceAudio" placeholder="例如 neutral.wav" /></label>
+            </div>
+            <label class="checkbox"><input type="checkbox" id="fallbackCliEnabled" /> 扫描失败时允许 CLI 降级</label>
+            <label class="checkbox"><input type="checkbox" id="randomModelEnabled" /> 随机角色模型</label>
+            <label class="checkbox"><input type="checkbox" id="randomReferenceEnabled" /> 随机参考音频</label>
+          </article>
+        </section>
+
+        <section id="tasks" class="panel">
+          <article class="card">
+            <h2>生成任务</h2>
+            <ul>
+              <li>将保留 JLPT 多例句 `Example1..N -> Audio1..N` 兼容逻辑</li>
+              <li>将保留绿宝书单字段例句 -> 单字段音频逻辑</li>
+              <li>后续会按角色分组批量生成，减少重复切模</li>
+              <li>后续会先本地缓存，再统一写回 Anki</li>
+            </ul>
+          </article>
+        </section>
+
+        <section id="ai" class="panel">
+          <article class="card form-card">
+            <h2>AI 配置</h2>
+            <label> API Base URL <input id="apiBaseUrl" /></label>
+            <label> API Key <input id="apiKey" type="password" placeholder="建议保存在本地，不提交到 git" /></label>
+            <label> 模型名称 <input id="aiModel" /></label>
+            <label class="checkbox"><input type="checkbox" id="enabledModelSelection" /> 启用 AI 选角色模型</label>
+            <label class="checkbox"><input type="checkbox" id="enabledReferenceSelection" /> 启用 AI 选参考音频</label>
+            <label> 角色选择 Prompt <textarea id="rolePrompt"></textarea></label>
+            <label> 参考音频 Prompt <textarea id="referencePrompt"></textarea></label>
+          </article>
+        </section>
+
+        <section id="logs" class="panel">
+          <article class="card">
+            <h2>实时日志</h2>
+            <p class="muted">当前先使用轮询刷新，后续可升级为 SSE / WebSocket。</p>
+            <pre id="logViewer" class="log-viewer">日志加载中...</pre>
+          </article>
+        </section>
+
+        <section id="settings" class="panel">
+          <article class="card">
+            <h2>说明</h2>
+            <ul>
+              <li>配置保存在本地 `data/config.json`</li>
+              <li>日志保存在本地 `logs/app.log`</li>
+              <li>当前是第 1 阶段骨架，下一阶段接入真实 Anki / GPT-SoVITS</li>
+            </ul>
+          </article>
+        </section>
+      </main>
+    </div>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

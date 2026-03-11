@@ -1,0 +1,24 @@
+<div class="card">
+    <div class="header">
+        <span class="word"><span class="jp">{{kanji:Word}}</span></span>
+    </div>
+    <br>
+    {{#ConnectiveType1}}<div class="footer">
+        <span class="connectiveTag">{{ConnectiveTag}} <span class="num">①</span></span>
+    </div>{{/ConnectiveType1}}
+    {{#ConnectiveType2}}<div class="footer">
+        <span class="connectiveTag">{{ConnectiveTag}} <span class="num">②</span></span>
+    </div>{{/ConnectiveType2}}
+    {{#ConnectiveType3}}<div class="footer">
+        <span class="connectiveTag">{{ConnectiveTag}} <span class="num">③</span></span>
+    </div>{{/ConnectiveType3}}
+    <hr />
+    <div class="content">
+        {{#Example1}}<div class="examplefront"><span class="leader">[例]</span><span class="num">①</span> <span
+                class="jp">{{kanji:Example1}}</span> <br /></div>{{/Example1}}
+        {{#Example2}}<div class="examplefront"><span class="leader">[例]</span><span class="num">②</span> <span
+                class="jp">{{kanji:Example2}}</span> <br /></div>{{/Example2}}
+        {{#Example3}}<div class="examplefront"><span class="leader">[例]</span><span class="num">③</span> <span
+                class="jp">{{kanji:Example3}}</span> <br /></div>{{/Example3}}
+    </div>
+</div>

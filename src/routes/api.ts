@@ -1,0 +1,88 @@
+import { Elysia, t } from 'elysia'
+import { getBootstrapPayload } from '../services/bootstrap-service'
+import { loadConfig, saveConfig } from '../services/config-service'
+import { readRecentLogs, writeLog } from '../services/log-service'
+
+export const apiRoutes = new Elysia({ prefix: '/api' })
+  .get('/health', () => ({ ok: true, service: 'anki-voice' }))
+  .get('/bootstrap', async () => getBootstrapPayload())
+  .get('/config', async () => loadConfig())
+  .post(
+    '/config',
+    async ({ body }) => {
+      const config = await saveConfig(body)
+      await writeLog('info', 'Configuration saved from web console')
+
+      return {
+        ok: true,
+        config
+      }
+    },
+    {
+      body: t.Partial(
+        t.Object({
+          app: t.Optional(
+            t.Object({
+              host: t.Optional(t.String()),
+              port: t.Optional(t.Number()),
+              projectName: t.Optional(t.String())
+            })
+          ),
+          anki: t.Optional(
+            t.Object({
+              ankiConnectUrl: t.Optional(t.String()),
+              selectedDeck: t.Optional(t.String()),
+              selectedNoteType: t.Optional(t.String()),
+              jlptSourceFieldPrefix: t.Optional(t.String()),
+              jlptTargetFieldPrefix: t.Optional(t.String()),
+              greenBookSourceField: t.Optional(t.String()),
+              greenBookTargetField: t.Optional(t.String()),
+              overwriteExistingAudio: t.Optional(t.Boolean())
+            })
+          ),
+          gptSovits: t.Optional(
+            t.Object({
+              rootDir: t.Optional(t.String()),
+              apiEndpoint: t.Optional(t.String()),
+              fallbackCliEnabled: t.Optional(t.Boolean()),
+              textLanguage: t.Optional(t.String()),
+              promptLanguage: t.Optional(t.String()),
+              referenceAudioEmotion: t.Optional(t.String()),
+              randomModelEnabled: t.Optional(t.Boolean()),
+              randomReferenceEnabled: t.Optional(t.Boolean())
+            })
+          ),
+          ai: t.Optional(
+            t.Object({
+              enabledModelSelection: t.Optional(t.Boolean()),
+              enabledReferenceSelection: t.Optional(t.Boolean()),
+              apiBaseUrl: t.Optional(t.String()),
+              apiKey: t.Optional(t.String()),
+              model: t.Optional(t.String()),
+              rolePrompt: t.Optional(t.String()),
+              referencePrompt: t.Optional(t.String())
+            })
+          ),
+          voiceLibrary: t.Optional(
+            t.Object({
+              selectedLanguage: t.Optional(t.String()),
+              selectedSeries: t.Optional(t.String()),
+              selectedCharacter: t.Optional(t.String()),
+              selectedReferenceAudio: t.Optional(t.String())
+            })
+          )
+        })
+      )
+    }
+  )
+  .get('/logs', async ({ query }) => {
+    const limit = Number(query.limit || 200)
+    return readRecentLogs(Number.isNaN(limit) ? 200 : limit)
+  })
+  .post('/logs/demo', async () => {
+    await writeLog('info', 'Demo task queued from web console')
+    await writeLog('info', 'Demo task scanning Anki decks')
+    await writeLog('info', 'Demo task waiting for GPT-SoVITS integration phase')
+
+    return { ok: true }
+  })

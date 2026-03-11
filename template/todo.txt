@@ -1,0 +1,189 @@
+这是我的anki的正面模板<div class="card">
+
+    <div class="header">
+
+        <span class="word"><span class="jp">{{kanji:Word}}</span></span>
+
+    </div>
+
+    <br>
+
+    {{#ConnectiveType1}}<div class="footer">
+
+        <span class="connectiveTag">{{ConnectiveTag}} <span class="num">①</span></span>
+
+    </div>{{/ConnectiveType1}}
+
+    {{#ConnectiveType2}}<div class="footer">
+
+        <span class="connectiveTag">{{ConnectiveTag}} <span class="num">②</span></span>
+
+    </div>{{/ConnectiveType2}}
+
+    {{#ConnectiveType3}}<div class="footer">
+
+        <span class="connectiveTag">{{ConnectiveTag}} <span class="num">③</span></span>
+
+    </div>{{/ConnectiveType3}}
+
+    <hr />
+
+    <div class="content">
+
+        {{#Example1}}<div class="examplefront"><span class="leader">[例]</span><span class="num">①</span> <span
+
+                class="jp">{{kanji:Example1}}</span> <br /></div>{{/Example1}}
+
+        {{#Example2}}<div class="examplefront"><span class="leader">[例]</span><span class="num">②</span> <span
+
+                class="jp">{{kanji:Example2}}</span> <br /></div>{{/Example2}}
+
+        {{#Example3}}<div class="examplefront"><span class="leader">[例]</span><span class="num">③</span> <span
+
+                class="jp">{{kanji:Example3}}</span> <br /></div>{{/Example3}}
+
+    </div>
+
+</div>这是我的anki的背面模板<div class="card">
+
+    <div class="header">
+
+        <span class="word"><span class="jp">{{kanji:Word}}</span></span>
+
+    </div>
+
+    <div class="header">
+
+        <div class="left-side">
+
+        </div>
+
+        <div class="right-side">
+
+            <span class="link"><a href="{{Link}}" class="link-btn" target="_blank">🔗</a></span>
+
+            <span class="level"><span class="jp">{{Level}}</span></span>
+
+        </div>
+
+    </div>
+
+    <br>
+
+    {{#ConnectiveType1}}<div class="footer">
+
+        <span class="connectiveTag">{{ConnectiveTag}} <span class="num">①</span></span>
+
+        <span class="connectiveNote"> <span class="jp">{{furigana:ConnectiveType1}}</span> </span>
+
+    </div>{{/ConnectiveType1}}
+
+    {{#ConnectiveType2}}<div class="footer">
+
+        <span class="connectiveTag">{{ConnectiveTag}} <span class="num">②</span></span>
+
+        <span class="connectiveNote"> <span class="jp">{{furigana:ConnectiveType2}}</span> </span>
+
+    </div>{{/ConnectiveType2}}
+
+    {{#ConnectiveType3}}<div class="footer">
+
+        <span class="connectiveTag">{{ConnectiveTag}} <span class="num">③</span></span>
+
+        <span class="connectiveNote"> <span class="jp">{{furigana:ConnectiveType3}}</span> </span>
+
+    </div>{{/ConnectiveType3}}
+
+    <hr />
+
+    <div class="categoryheader"><span class="leader">意味</span></div>
+
+    <div class="content">
+
+        {{#Meaning1}}<div class="meaning"><span class="jp">{{furigana:Meaning1}}</span></div>{{/Meaning1}}
+
+        {{#Meaning2}}<div class="meaning"><span class="jp">{{furigana:Meaning2}}</span></div>{{/Meaning2}}
+
+        {{#Meaning3}}<div class="meaning"><span class="jp">{{furigana:Meaning3}}</span></div>{{/Meaning3}}
+
+    </div>
+
+    <hr />
+
+    <div class="categoryheader"><span class="leader">解説</span></div>
+
+    <div class="content">
+
+        {{#Explain1}}<div class="explain"><span class="jp">{{furigana:Explain1}}</span></div>{{/Explain1}}
+
+        {{#Explain2}}<div class="explain"><span class="jp">{{furigana:Explain2}}</span></div>{{/Explain2}}
+
+        {{#Explain3}}<div class="explain"><span class="jp">{{furigana:Explain3}}</span></div>{{/Explain3}}
+
+    </div>
+
+    <hr />
+
+    <div class="content">
+
+        {{#Example1}}
+
+        <div class="exampleback"><span class="leader">[例]</span><span class="num">①</span> <span
+
+                class="jp">{{furigana:Example1}}</span></div>
+
+        <div class="exampleback"><span class="cnote"><span class="leader">[中]</span><span
+
+                    class="jp">{{furigana:Chinese1}}</span></span></div>
+
+        <div class="exampleback"><span class="enote"><span class="leader">[英]</span><span
+
+                    class="jp">{{furigana:English1}}</span></span></div><br />
+
+        {{/Example1}}
+
+        {{#Example2}}
+
+        <div class="exampleback"><span class="leader">[例]</span><span class="num">②</span> <span
+
+                class="jp">{{furigana:Example2}}</span></div>
+
+        <div class="exampleback"><span class="cnote"><span class="leader">[中]</span><span
+
+                    class="jp">{{furigana:Chinese2}}</span></span></div>
+
+        <div class="exampleback"><span class="enote"><span class="leader">[英]</span><span
+
+                    class="jp">{{furigana:English2}}</span></span></div><br />
+
+        {{/Example2}}
+
+        {{#Example3}}
+
+        <div class="exampleback"><span class="leader">[例]</span><span class="num">③</span> <span
+
+                class="jp">{{furigana:Example3}}</span></div>
+
+        <div class="exampleback"><span class="cnote"><span class="leader">[中]</span><span
+
+                    class="jp">{{furigana:Chinese3}}</span></span></div>
+
+        <div class="exampleback"><span class="enote"><span class="leader">[英]</span><span
+
+                    class="jp">{{furigana:English3}}</span></span></div><br />
+
+        {{/Example3}}
+
+    </div>
+
+    {{#Image1}}<div class="image">
+
+        <hr />
+
+        <br />
+
+        {{Image1}}
+
+    </div>{{/Image1}}
+
+</div>我的anki的样式就不展示了,现在我的anki的里面并没有Audio的,我现在想增加Audio的(Example1对应Audio1)
