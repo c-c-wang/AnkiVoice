@@ -11,16 +11,16 @@
       <aside class="sidebar">
         <div>
           <h1>AnkiVoice</h1>
-          <p class="muted">Bun + Elysia 重写版控制台</p>
+          <p class="muted" data-i18n="sidebarSubtitle">Windows 优先的 Anki 与 GPT-SoVITS 控制台</p>
         </div>
         <nav class="tabs" id="tabs">
-          <button data-tab="overview" class="tab active">概览</button>
-          <button data-tab="anki" class="tab">Anki</button>
-          <button data-tab="models" class="tab">模型库</button>
-          <button data-tab="tasks" class="tab">生成任务</button>
-          <button data-tab="ai" class="tab">AI</button>
-          <button data-tab="logs" class="tab">日志</button>
-          <button data-tab="settings" class="tab">设置</button>
+          <button data-tab="overview" class="tab active" data-i18n="tabOverview">概览</button>
+          <button data-tab="anki" class="tab" data-i18n="tabAnki">Anki</button>
+          <button data-tab="models" class="tab" data-i18n="tabModels">模型库</button>
+          <button data-tab="tasks" class="tab" data-i18n="tabTasks">任务</button>
+          <button data-tab="ai" class="tab" data-i18n="tabAi">AI</button>
+          <button data-tab="logs" class="tab" data-i18n="tabLogs">日志</button>
+          <button data-tab="settings" class="tab" data-i18n="tabSettings">设置</button>
         </nav>
       </aside>
 
@@ -28,27 +28,32 @@
         <header class="topbar">
           <div>
             <strong id="projectName">AnkiVoice</strong>
-            <span class="muted" id="statusText">正在加载配置...</span>
+            <span class="muted" id="statusText" data-i18n="statusLoading">正在加载配置...</span>
           </div>
           <div class="actions">
-            <button id="saveAllButton">保存当前配置</button>
-            <button id="demoLogButton" class="secondary">写入测试日志</button>
+            <button id="languageToggle" class="language-toggle" type="button" aria-label="切换界面语言" data-lang="zh-CN">
+              <span class="language-toggle-option">中文</span>
+              <span class="language-toggle-option">EN</span>
+              <span class="language-toggle-thumb"></span>
+            </button>
+            <button id="saveAllButton" data-i18n="saveConfig">保存配置</button>
+            <button id="demoLogButton" class="secondary" data-i18n="writeDemoLogs">写入测试日志</button>
           </div>
         </header>
 
         <section id="overview" class="panel active">
           <div class="grid two">
             <article class="card">
-              <h2>当前阶段</h2>
+              <h2 data-i18n="overviewTitle">当前状态</h2>
               <ul>
-                <li>已切换到 `Bun + Elysia` 项目结构</li>
-                <li>已提供多标签页网页控制台</li>
-                <li>已支持配置持久化与日志查看骨架</li>
-                <li>下一步接入 Anki / GPT-SoVITS 实际功能</li>
+                <li data-i18n="overviewPoint1">默认工作流已经改为通用 Anki 字段映射。</li>
+                <li data-i18n="overviewPoint2">JLPT 与 Green Book 仍保留为可选预设。</li>
+                <li data-i18n="overviewPoint3">GPT-SoVITS 路径与运行参数可在网页端编辑。</li>
+                <li data-i18n="overviewPoint4">当前公开发布目标为 Windows 平台。</li>
               </ul>
             </article>
             <article class="card">
-              <h2>路径信息</h2>
+              <h2 data-i18n="overviewPathsTitle">项目路径</h2>
               <dl class="kv" id="metaInfo"></dl>
             </article>
           </div>
@@ -56,37 +61,97 @@
 
         <section id="anki" class="panel">
           <article class="card form-card">
-            <h2>Anki 配置</h2>
+            <h2 data-i18n="ankiTitle">Anki 连接与字段映射</h2>
             <div class="toolbar">
-              <button id="testAnkiButton">测试连接</button>
-              <button id="loadDecksButton" class="secondary">加载卡组</button>
-              <button id="previewDeckButton" class="secondary">预览当前卡组</button>
+              <button id="testAnkiButton" data-i18n="testConnection">测试连接</button>
+              <button id="loadDecksButton" class="secondary" data-i18n="loadDecks">加载卡组</button>
+              <button id="previewDeckButton" class="secondary" data-i18n="previewDeck">预览卡组</button>
             </div>
-            <div id="ankiStatusPanel" class="status-panel">等待连接测试...</div>
-            <label> AnkiConnect 地址 <input id="ankiConnectUrl" /></label>
+            <div id="ankiStatusPanel" class="status-panel" data-i18n="ankiStatusIdle">尚未检测连接状态。</div>
+
             <label>
-              目标卡组
-              <select id="selectedDeck">
-                <option value="">请先加载卡组</option>
-              </select>
+              <span data-i18n="labelAnkiConnectUrl">AnkiConnect 地址</span>
+              <input id="ankiConnectUrl" />
             </label>
-            <label>
-              笔记模型
-              <select id="selectedNoteType">
-                <option value="">自动/全部模型</option>
-              </select>
-            </label>
+
             <div class="grid two">
-              <label> JLPT 源字段前缀 <input id="jlptSourceFieldPrefix" /></label>
-              <label> JLPT 目标音频前缀 <input id="jlptTargetFieldPrefix" /></label>
-              <label> 绿宝书例句字段 <input id="greenBookSourceField" /></label>
-              <label> 绿宝书音频字段 <input id="greenBookTargetField" /></label>
+              <label>
+                <span data-i18n="labelDeck">目标卡组</span>
+                <select id="selectedDeck">
+                  <option value="" data-i18n="placeholderLoadDecksFirst">请先加载卡组</option>
+                </select>
+              </label>
+              <label>
+                <span data-i18n="labelNoteType">笔记模型筛选</span>
+                <select id="selectedNoteType">
+                  <option value="" data-i18n="placeholderNoteTypeAuto">自动 / 全部模型</option>
+                </select>
+              </label>
             </div>
-            <label class="checkbox"><input type="checkbox" id="overwriteExistingAudio" /> 覆盖已有音频</label>
+
+            <label>
+              <span data-i18n="labelMappingMode">映射模式</span>
+              <select id="mappingMode">
+                <option value="generic-single" data-i18n="mappingModeGenericSingle">通用单字段</option>
+                <option value="generic-prefix" data-i18n="mappingModeGenericPrefix">通用前缀配对</option>
+                <option value="jlpt" data-i18n="mappingModeJlpt">JLPT 预设</option>
+                <option value="greenbook" data-i18n="mappingModeGreenbook">Green Book 预设</option>
+                <option value="legacy-auto" data-i18n="mappingModeLegacyAuto">兼容自动识别</option>
+              </select>
+            </label>
+
+            <div class="grid two">
+              <label>
+                <span data-i18n="labelGenericSourceField">通用源字段</span>
+                <select id="genericSourceField">
+                  <option value="" data-i18n="placeholderPreviewDeckFirst">请先预览卡组</option>
+                </select>
+              </label>
+              <label>
+                <span data-i18n="labelGenericTargetField">通用目标字段</span>
+                <select id="genericTargetField">
+                  <option value="" data-i18n="placeholderPreviewDeckFirst">请先预览卡组</option>
+                </select>
+              </label>
+              <label>
+                <span data-i18n="labelGenericSourcePrefix">通用源前缀</span>
+                <input id="genericSourceFieldPrefix" placeholder="Sentence" data-i18n-placeholder="placeholderGenericSourcePrefix" />
+              </label>
+              <label>
+                <span data-i18n="labelGenericTargetPrefix">通用目标前缀</span>
+                <input id="genericTargetFieldPrefix" placeholder="Audio" data-i18n-placeholder="placeholderGenericTargetPrefix" />
+              </label>
+              <label>
+                <span data-i18n="labelJlptSourcePrefix">JLPT 源前缀</span>
+                <input id="jlptSourceFieldPrefix" placeholder="Example" data-i18n-placeholder="placeholderJlptSourcePrefix" />
+              </label>
+              <label>
+                <span data-i18n="labelJlptTargetPrefix">JLPT 目标前缀</span>
+                <input id="jlptTargetFieldPrefix" placeholder="Audio" data-i18n-placeholder="placeholderJlptTargetPrefix" />
+              </label>
+              <label>
+                <span data-i18n="labelGreenbookSourceField">Green Book 源字段</span>
+                <select id="greenBookSourceField">
+                  <option value="" data-i18n="placeholderPreviewDeckFirst">请先预览卡组</option>
+                </select>
+              </label>
+              <label>
+                <span data-i18n="labelGreenbookTargetField">Green Book 目标字段</span>
+                <select id="greenBookTargetField">
+                  <option value="" data-i18n="placeholderPreviewDeckFirst">请先预览卡组</option>
+                </select>
+              </label>
+            </div>
+
+            <label class="checkbox">
+              <input type="checkbox" id="overwriteExistingAudio" />
+              <span data-i18n="labelOverwriteExistingAudio">覆盖已有音频字段</span>
+            </label>
           </article>
+
           <article class="card">
-            <h2>字段与样本预览</h2>
-            <div id="ankiPreviewSummary" class="muted">尚未加载预览。</div>
+            <h2 data-i18n="ankiPreviewTitle">预览与字段发现</h2>
+            <div id="ankiPreviewSummary" class="muted" data-i18n="ankiPreviewIdle">预览卡组后可以查看模型、字段与样本内容。</div>
             <div id="ankiDetectedProfiles" class="pill-row"></div>
             <div id="ankiFieldStats" class="list-grid"></div>
             <div id="ankiSampleNotes" class="list-grid"></div>
@@ -95,104 +160,153 @@
 
         <section id="models" class="panel">
           <article class="card form-card">
-            <h2>GPT-SoVITS 模型库</h2>
+            <h2 data-i18n="modelsTitle">GPT-SoVITS 模型库</h2>
             <div class="toolbar">
-              <button id="scanLibraryButton">扫描模型库</button>
-              <button id="testGptSovitsButton" class="secondary">测试 GPT-SoVITS 服务</button>
+              <button id="scanLibraryButton" data-i18n="scanLibrary">扫描模型库</button>
+              <button id="testGptSovitsButton" class="secondary" data-i18n="testService">测试服务</button>
             </div>
-            <div id="gptSovitsStatusPanel" class="status-panel">等待扫描模型库...</div>
-            <label> GPT-SoVITS 根目录 <input id="gptRootDir" /></label>
-            <label> API Endpoint <input id="gptApiEndpoint" /></label>
+            <div id="gptSovitsStatusPanel" class="status-panel" data-i18n="gptStatusIdle">尚未开始扫描模型库。</div>
+
+            <label>
+              <span data-i18n="labelGptRootDir">模型库路径</span>
+              <input id="gptRootDir" placeholder="D:/VoiceLibrary" data-i18n-placeholder="placeholderGptRootDir" />
+            </label>
+            <label>
+              <span data-i18n="labelApiEndpoint">API Endpoint</span>
+              <input id="gptApiEndpoint" />
+            </label>
+
             <div class="grid two">
-              <label> 生成语言 <input id="textLanguage" /></label>
-              <label> 参考语言 <input id="promptLanguage" /></label>
               <label>
-                默认情绪
+                <span data-i18n="labelTextLanguage">生成语言</span>
+                <input id="textLanguage" />
+              </label>
+              <label>
+                <span data-i18n="labelPromptLanguage">参考语言</span>
+                <input id="promptLanguage" />
+              </label>
+              <label>
+                <span data-i18n="labelDefaultEmotion">默认情绪</span>
                 <select id="referenceAudioEmotion">
                   <option value="neutral">neutral</option>
                 </select>
               </label>
               <label>
-                一级语言
+                <span data-i18n="labelLanguage">语言</span>
                 <select id="selectedLanguage">
-                  <option value="">请先扫描模型库</option>
+                  <option value="" data-i18n="placeholderScanLibraryFirst">请先扫描模型库</option>
                 </select>
               </label>
               <label>
-                二级作品/游戏/动漫
+                <span data-i18n="labelSeries">作品 / 系列</span>
                 <select id="selectedSeries">
-                  <option value="">请先选择语言</option>
+                  <option value="" data-i18n="placeholderSelectLanguageFirst">请先选择语言</option>
                 </select>
               </label>
               <label>
-                三级角色
+                <span data-i18n="labelCharacter">角色</span>
                 <select id="selectedCharacter">
-                  <option value="">请先选择作品</option>
+                  <option value="" data-i18n="placeholderSelectSeriesFirst">请先选择作品</option>
                 </select>
               </label>
               <label>
-                模型选择
+                <span data-i18n="labelModel">模型</span>
                 <select id="selectedModel">
-                  <option value="">请先选择角色</option>
+                  <option value="" data-i18n="placeholderSelectCharacterFirst">请先选择角色</option>
                 </select>
               </label>
               <label>
-                四级参考音频
+                <span data-i18n="labelReferenceAudio">参考音频</span>
                 <select id="selectedReferenceAudio">
-                  <option value="">请先选择角色</option>
+                  <option value="" data-i18n="placeholderSelectCharacterFirst">请先选择角色</option>
                 </select>
               </label>
               <label>
-                参考音频情绪
+                <span data-i18n="labelSelectedEmotion">选中情绪</span>
                 <select id="selectedEmotion">
                   <option value="neutral">neutral</option>
                 </select>
               </label>
             </div>
-            <label class="checkbox"><input type="checkbox" id="fallbackCliEnabled" /> 扫描失败时允许 CLI 降级</label>
-            <label class="checkbox"><input type="checkbox" id="randomModelEnabled" /> 随机角色模型</label>
-            <label class="checkbox"><input type="checkbox" id="randomReferenceEnabled" /> 随机参考音频</label>
+
+            <label class="checkbox">
+              <input type="checkbox" id="fallbackCliEnabled" />
+              <span data-i18n="labelFallbackCli">API 失败时允许降级到 CLI</span>
+            </label>
+            <label class="checkbox">
+              <input type="checkbox" id="randomModelEnabled" />
+              <span data-i18n="labelRandomModel">随机选择模型</span>
+            </label>
+            <label class="checkbox">
+              <input type="checkbox" id="randomReferenceEnabled" />
+              <span data-i18n="labelRandomReference">随机选择参考音频</span>
+            </label>
           </article>
+
           <article class="card">
-            <h2>模型库概览</h2>
-            <div id="gptLibrarySummary" class="muted">尚未扫描模型库。</div>
+            <h2 data-i18n="modelLibraryGuideTitle">模型库目录规则</h2>
+            <ul class="guide-list">
+              <li data-i18n="modelLibraryGuideRoot">
+                路径填写模型库根目录；可直接指向 <code>CharacterVoice</code>，也可指向它的上级目录。
+              </li>
+              <li data-i18n="modelLibraryGuideTree">推荐结构：<code>CharacterVoice/&lt;语言&gt;/&lt;作品&gt;/&lt;角色&gt;/</code></li>
+              <li data-i18n="modelLibraryGuideModels">
+                角色目录内可放 <code>.ckpt</code>、<code>.pth</code> 模型文件；多套模型建议文件名包含角色名或可区分后缀。
+              </li>
+              <li data-i18n="modelLibraryGuideReferences">
+                例句参考音频可放在角色目录，或 <code>reference_audios</code> / <code>reference_audio</code> 子目录；文件名可自定义。
+              </li>
+              <li data-i18n="modelLibraryGuideEmotion">
+                如需情绪映射，可在角色目录放置 <code>emotion_labels.txt</code>，每行格式为 <code>文件名[TAB]情绪</code>。
+              </li>
+              <li data-i18n="modelLibraryGuideYaml">
+                <code>.yaml</code> / <code>.yml</code> 可与模型放在角色目录，也可集中放在 <code>&lt;语言&gt;/models/</code>；集中放置时文件名应包含角色名。
+              </li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <h2 data-i18n="librarySummaryTitle">模型库概览</h2>
+            <div id="gptLibrarySummary" class="muted" data-i18n="librarySummaryIdle">扫描模型库后会显示可用资源。</div>
             <div id="gptLibraryWarnings" class="pill-row"></div>
             <div id="gptLibraryDetails" class="list-grid"></div>
           </article>
+
           <article class="card">
             <div class="toolbar">
-              <h2>批量权重编辑</h2>
-              <button id="saveWeightsButton" class="secondary">保存权重到配置</button>
+              <h2 data-i18n="weightEditorTitle">角色权重</h2>
+              <button id="saveWeightsButton" class="secondary" data-i18n="saveWeightOverrides">保存权重覆盖</button>
             </div>
-            <p class="muted">按当前语言和作品筛选显示，左边是角色，右边直接改权重。</p>
-            <div id="weightEditorSummary" class="muted">请先扫描模型库并选择语言/作品。</div>
+            <p class="muted" data-i18n="weightEditorDescription">当前显示范围内的角色会使用这些权重。</p>
+            <div id="weightEditorSummary" class="muted" data-i18n="weightEditorIdle">请先扫描模型库并选择语言或作品范围。</div>
             <div id="weightEditor" class="weight-editor"></div>
           </article>
         </section>
 
         <section id="tasks" class="panel">
           <article class="card form-card">
-            <h2>生成任务</h2>
-              <div class="toolbar">
-                <button id="planTaskButton">预估任务</button>
-                <button id="runTaskButton" class="secondary">开始生成</button>
-                <button id="setTaskMaxButton" class="secondary">使用卡组最大值</button>
-              </div>
-              <label>
-                本次最多处理条目数
-                <input id="taskLimit" type="number" min="1" value="1" />
-              </label>
-            <div id="taskStatusPanel" class="status-panel">等待任务开始...</div>
+            <h2 data-i18n="tasksTitle">生成任务</h2>
+            <div class="toolbar">
+              <button id="planTaskButton" data-i18n="buildPlan">生成计划</button>
+              <button id="runTaskButton" class="secondary" data-i18n="runTask">启动任务</button>
+              <button id="setTaskMaxButton" class="secondary" data-i18n="useDeckTotal">使用卡组总量</button>
+            </div>
+            <label>
+              <span data-i18n="labelTaskLimit">本次最多处理条目数</span>
+              <input id="taskLimit" type="number" min="1" value="1" />
+            </label>
+            <div id="taskStatusPanel" class="status-panel" data-i18n="taskStatusIdle">当前没有运行中的任务。</div>
             <ul>
-              <li>将保留 JLPT 多例句 `Example1..N -> Audio1..N` 兼容逻辑</li>
-              <li>将保留绿宝书单字段例句 -> 单字段音频逻辑</li>
-              <li>后续会按角色分组批量生成，减少重复切模</li>
-              <li>后续会先本地缓存，再统一写回 Anki</li>
+              <li data-i18n="tasksHint1">普通卡组优先使用通用单字段模式。</li>
+              <li data-i18n="tasksHint2">编号字段卡组使用通用前缀配对模式。</li>
+              <li data-i18n="tasksHint3">只有卡组结构匹配时才建议启用 JLPT 或 Green Book 预设。</li>
+              <li data-i18n="tasksHint4">正式运行前请先预览卡组并生成计划。</li>
             </ul>
           </article>
+
           <article class="card">
-            <h2>任务预览</h2>
-            <div id="taskPlanSummary" class="muted">尚未生成任务计划。</div>
+            <h2 data-i18n="taskPreviewTitle">任务预览</h2>
+            <div id="taskPlanSummary" class="muted" data-i18n="taskPlanIdle">生成任务计划后会显示将要执行的内容。</div>
             <div id="taskPlanGroups" class="pill-row"></div>
             <div id="taskPlanItems" class="list-grid"></div>
           </article>
@@ -200,36 +314,58 @@
 
         <section id="ai" class="panel">
           <article class="card form-card">
-            <h2>AI 配置</h2>
+            <h2 data-i18n="aiTitle">AI 选择配置</h2>
             <div class="toolbar">
-              <button id="testAiButton">测试 AI 连通性</button>
+              <button id="testAiButton" data-i18n="testAiConfig">测试 AI 配置</button>
             </div>
-            <div id="aiStatusPanel" class="status-panel">等待 AI 配置检测...</div>
-            <label> API Base URL <input id="apiBaseUrl" /></label>
-            <label> API Key <input id="apiKey" type="password" placeholder="建议保存在本地，不提交到 git" /></label>
-            <label> 模型名称 <input id="aiModel" /></label>
-            <label class="checkbox"><input type="checkbox" id="enabledModelSelection" /> 启用 AI 选角色模型</label>
-            <label class="checkbox"><input type="checkbox" id="enabledReferenceSelection" /> 启用 AI 选参考音频</label>
-            <label> 角色选择 Prompt <textarea id="rolePrompt"></textarea></label>
-            <label> 参考音频 Prompt <textarea id="referencePrompt"></textarea></label>
+            <div id="aiStatusPanel" class="status-panel" data-i18n="aiStatusIdle">尚未检测 AI 配置。</div>
+            <label>
+              <span data-i18n="labelApiBaseUrl">API Base URL</span>
+              <input id="apiBaseUrl" />
+            </label>
+            <label>
+              <span data-i18n="labelApiKey">API Key</span>
+              <input id="apiKey" type="password" placeholder="本地保存，不要提交到 git" data-i18n-placeholder="placeholderApiKey" />
+            </label>
+            <label>
+              <span data-i18n="labelAiModel">模型名称</span>
+              <input id="aiModel" />
+            </label>
+            <label class="checkbox">
+              <input type="checkbox" id="enabledModelSelection" />
+              <span data-i18n="labelEnableModelSelection">启用 AI 选择角色与模型</span>
+            </label>
+            <label class="checkbox">
+              <input type="checkbox" id="enabledReferenceSelection" />
+              <span data-i18n="labelEnableReferenceSelection">启用 AI 选择参考音频</span>
+            </label>
+            <label>
+              <span data-i18n="labelRolePrompt">角色选择 Prompt</span>
+              <textarea id="rolePrompt"></textarea>
+            </label>
+            <label>
+              <span data-i18n="labelReferencePrompt">参考音频 Prompt</span>
+              <textarea id="referencePrompt"></textarea>
+            </label>
           </article>
         </section>
 
         <section id="logs" class="panel">
           <article class="card">
-            <h2>实时日志</h2>
-            <p class="muted">当前先使用轮询刷新，后续可升级为 SSE / WebSocket。</p>
-            <pre id="logViewer" class="log-viewer">日志加载中...</pre>
+            <h2 data-i18n="logsTitle">应用日志</h2>
+            <p class="muted" data-i18n="logsDescription">日志会通过轮询自动刷新。</p>
+            <pre id="logViewer" class="log-viewer" data-i18n="logsIdle">日志会显示在这里。</pre>
           </article>
         </section>
 
         <section id="settings" class="panel">
           <article class="card">
-            <h2>说明</h2>
+            <h2 data-i18n="settingsTitle">本地运行说明</h2>
             <ul>
-              <li>配置保存在本地 `data/config.json`</li>
-              <li>日志保存在本地 `logs/app.log`</li>
-              <li>当前是第 1 阶段骨架，下一阶段接入真实 Anki / GPT-SoVITS</li>
+              <li data-i18n="settingsPoint1">配置文件保存在 <code>data/config.json</code>。</li>
+              <li data-i18n="settingsPoint2">运行日志保存在 <code>logs/app.log</code>。</li>
+              <li data-i18n="settingsPoint3">本地 API Key、模型资源和生成文件不应提交到版本控制。</li>
+              <li data-i18n="settingsPoint4">安装与发布流程请参考中英文 README。</li>
             </ul>
           </article>
         </section>

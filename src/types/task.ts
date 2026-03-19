@@ -27,7 +27,7 @@ export interface GenerationPlanGroup {
 export interface GenerationPlan {
   deck: string
   noteType: string
-  mode: 'jlpt' | 'greenbook'
+  mode: 'generic-single' | 'generic-prefix' | 'jlpt' | 'greenbook'
   totalItems: number
   skippedItems: number
   items: GenerationTaskItem[]

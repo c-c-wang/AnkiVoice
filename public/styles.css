@@ -1,6 +1,6 @@
 :root {
   color-scheme: dark;
-  font-family: Inter, "Microsoft YaHei", sans-serif;
+  font-family: "Microsoft YaHei", "Noto Sans SC", Inter, sans-serif;
   background: #111827;
   color: #e5e7eb;
 }
@@ -11,7 +11,9 @@
 
 body {
   margin: 0;
-  background: linear-gradient(180deg, #0f172a 0%, #111827 100%);
+  background:
+    radial-gradient(circle at top right, rgba(37, 99, 235, 0.14), transparent 26%),
+    linear-gradient(180deg, #0f172a 0%, #111827 100%);
 }
 
 button,
@@ -31,6 +33,7 @@ select {
   border-right: 1px solid rgba(255, 255, 255, 0.08);
   padding: 24px;
   background: rgba(15, 23, 42, 0.7);
+  backdrop-filter: blur(14px);
 }
 
 .tabs {
@@ -49,12 +52,22 @@ select {
   border-radius: 10px;
   padding: 10px 14px;
   cursor: pointer;
+  transition:
+    background 0.2s ease,
+    border-color 0.2s ease,
+    transform 0.2s ease;
 }
 
 .tab.active,
 .actions button:hover,
 .toolbar button:hover {
   background: #2563eb;
+}
+
+.actions button:hover,
+.toolbar button:hover {
+  border-color: rgba(147, 197, 253, 0.55);
+  transform: translateY(-1px);
 }
 
 .secondary {
@@ -77,10 +90,56 @@ select {
   display: flex;
   gap: 12px;
   flex-wrap: wrap;
+  align-items: center;
 }
 
 .align-end {
   align-items: flex-end;
+}
+
+.language-toggle {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  width: 92px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.96) !important;
+  overflow: hidden;
+  border-color: rgba(148, 163, 184, 0.25) !important;
+}
+
+.language-toggle-option {
+  position: relative;
+  z-index: 1;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: #93a4bf;
+  transition: color 0.24s ease;
+}
+
+.language-toggle-thumb {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: calc(50% - 4px);
+  height: calc(100% - 8px);
+  border-radius: 999px;
+  background: linear-gradient(135deg, #2563eb, #3b82f6);
+  box-shadow: 0 8px 18px rgba(37, 99, 235, 0.35);
+  transition: transform 0.24s ease;
+}
+
+.language-toggle[data-lang='en'] .language-toggle-thumb {
+  transform: translateX(100%);
+}
+
+.language-toggle[data-lang='zh-CN'] .language-toggle-option:first-child,
+.language-toggle[data-lang='en'] .language-toggle-option:last-child {
+  color: #eff6ff;
 }
 
 .panel {
@@ -106,6 +165,7 @@ select {
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 16px;
   padding: 20px;
+  backdrop-filter: blur(12px);
 }
 
 .form-card {
@@ -176,6 +236,18 @@ textarea {
   flex-wrap: wrap;
   gap: 8px;
   margin: 14px 0;
+}
+
+.guide-list {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 10px;
+  color: #cbd5e1;
+}
+
+.guide-list code {
+  word-break: break-word;
 }
 
 .pill {

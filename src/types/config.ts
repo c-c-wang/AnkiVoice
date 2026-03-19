@@ -1,15 +1,27 @@
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error'
 
+export type AnkiMappingMode = 'generic-single' | 'generic-prefix' | 'jlpt' | 'greenbook' | 'legacy-auto'
+
+export type DeepPartial<T> = {
+  [K in keyof T]?: T[K] extends Record<string, unknown> ? DeepPartial<T[K]> : T[K]
+}
+
 export interface AppConfig {
   app: {
     host: string
     port: number
     projectName: string
+    uiLanguage: 'zh-CN' | 'en'
   }
   anki: {
     ankiConnectUrl: string
     selectedDeck: string
     selectedNoteType: string
+    mappingMode: AnkiMappingMode
+    genericSourceField: string
+    genericTargetField: string
+    genericSourceFieldPrefix: string
+    genericTargetFieldPrefix: string
     jlptSourceFieldPrefix: string
     jlptTargetFieldPrefix: string
     greenBookSourceField: string

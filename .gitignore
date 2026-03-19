@@ -1,15 +1,27 @@
 node_modules/
-anki_tts_env/
-bun.lockb
-.env
-data/config.json
-logs/*.log
-logs/*.ndjson
-tmp/
 dist/
+coverage/
+
+.env
+.env.local
+.env.*.local
+
+data/config.json
+logs/
+tmp/
+
+anki_tts_env/
+.codex/
+
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
 template/
 template_en/
 presets.toml
 To Do.md
 old todo.md
-角色语音_英配.txt
+*.log
+*.ndjson

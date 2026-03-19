@@ -11,6 +11,7 @@ import {
   type AnkiNoteInfo
 } from './anki-service'
 import { loadConfig } from './config-service'
+import { buildItemsForNote, resolveMappingMode, validateMappingConfig } from './anki-mapping-service'
 import { resolveProjectPath } from '../lib/paths'
 import { scanGptSovitsLibrary, switchGptSovitsWeights, synthesizeSpeechToFile } from './gpt-sovits-service'
 import { writeLog } from './log-service'
@@ -414,7 +415,13 @@ const buildRawItems = async (limit: number, config: Awaited<ReturnType<typeof lo
     url: config.anki.ankiConnectUrl
   })
   const notes = await getNotesInfo(noteIds.slice(0, Math.max(limit * NOTE_FETCH_PADDING, 40)), config.anki.ankiConnectUrl)
-  const mode = detectMode(notes, config.anki.selectedNoteType, config.anki.greenBookSourceField)
+  const mode = resolveMappingMode(notes, config.anki)
+  const mappingValidationError = validateMappingConfig(config.anki, mode)
+
+  if (mappingValidationError) {
+    throw new Error(mappingValidationError)
+  }
+
   const items: GenerationTaskItem[] = []
   let skippedItems = 0
 
@@ -423,10 +430,7 @@ const buildRawItems = async (limit: number, config: Awaited<ReturnType<typeof lo
       break
     }
 
-    const expanded =
-      mode === 'greenbook'
-        ? expandGreenBookItems(note, config.anki.overwriteExistingAudio, config.anki.greenBookSourceField, config.anki.greenBookTargetField)
-        : expandJlptItems(note, config.anki.overwriteExistingAudio)
+    const expanded = buildItemsForNote(note, config.anki, mode)
 
     skippedItems += expanded.skipped
     for (const item of expanded.items) {

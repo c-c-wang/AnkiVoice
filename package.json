@@ -1,11 +1,14 @@
 {
   "name": "anki-voice",
   "version": "0.1.0",
+  "description": "Windows-first web console for generating Anki audio with AnkiConnect and GPT-SoVITS.",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "bun --watch src/server.ts",
-    "start": "bun run src/server.ts"
+    "start": "bun run src/server.ts",
+    "test": "bun test"
   },
   "dependencies": {
     "@elysiajs/cors": "^1.4.1",

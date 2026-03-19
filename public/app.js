@@ -1,25 +1,27 @@
+import { createAutoSaveScheduler, getNextUiLanguage, resolveUiLanguage } from '/app-shared.js'
+import { translations } from '/app-translations.js'
+
 const state = {
   config: null,
+  meta: null,
+  uiLanguage: 'zh-CN',
+  isSaving: false,
   logs: [],
-  anki: {
-    status: null,
-    decks: [],
-    preview: null
-  },
-  gptSovits: {
-    status: null,
-    library: null
-  },
-  task: {
-    status: null,
-    plan: null
-  }
+  anki: { status: null, decks: [], preview: null },
+  gptSovits: { status: null, library: null },
+  ai: { status: null },
+  task: { status: null, plan: null }
 }
 
-const fields = {
+const configFields = {
   ankiConnectUrl: ['anki', 'ankiConnectUrl'],
   selectedDeck: ['anki', 'selectedDeck'],
   selectedNoteType: ['anki', 'selectedNoteType'],
+  mappingMode: ['anki', 'mappingMode'],
+  genericSourceField: ['anki', 'genericSourceField'],
+  genericTargetField: ['anki', 'genericTargetField'],
+  genericSourceFieldPrefix: ['anki', 'genericSourceFieldPrefix'],
+  genericTargetFieldPrefix: ['anki', 'genericTargetFieldPrefix'],
   jlptSourceFieldPrefix: ['anki', 'jlptSourceFieldPrefix'],
   jlptTargetFieldPrefix: ['anki', 'jlptTargetFieldPrefix'],
   greenBookSourceField: ['anki', 'greenBookSourceField'],
@@ -48,10 +50,6 @@ const fields = {
   selectedEmotion: ['voiceLibrary', 'selectedEmotion']
 }
 
-const setStatus = (text) => {
-  document.getElementById('statusText').textContent = text
-}
-
 const escapeHtml = (value) =>
   String(value)
     .replaceAll('&', '&amp;')
@@ -59,14 +57,25 @@ const escapeHtml = (value) =>
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
 
+const msg = (key, values = {}) => {
+  const dynamic = translations[state.uiLanguage]?.dynamic || {}
+  const text = dynamic[key] ?? translations['zh-CN'].dynamic[key] ?? key
+  return Object.entries(values).reduce((result, [name, value]) => result.replaceAll(`{${name}}`, String(value)), text)
+}
+
+const staticText = (key) => translations[state.uiLanguage]?.static?.[key] ?? translations['zh-CN'].static[key] ?? key
+const placeholderText = (key) => translations[state.uiLanguage]?.placeholders?.[key] ?? translations['zh-CN'].placeholders[key] ?? ''
+
+const setStatus = (text) => {
+  document.getElementById('statusText').textContent = text
+}
+
 const fetchJson = async (url, options) => {
   const response = await fetch(url, options)
   const payload = await response.json()
-
   if (!response.ok || payload.ok === false) {
-    throw new Error(payload.error || `请求失败: ${response.status}`)
+    throw new Error(payload.error || `Request failed: ${response.status}`)
   }
-
   return payload
 }
 
@@ -74,45 +83,56 @@ const getValueAtPath = (source, path) => path.reduce((current, key) => current?.
 
 const setValueAtPath = (source, path, value) => {
   let current = source
-
   for (let index = 0; index < path.length - 1; index += 1) {
-    const key = path[index]
-    current[key] = current[key] || {}
-    current = current[key]
+    current[path[index]] = current[path[index]] || {}
+    current = current[path[index]]
   }
-
   current[path[path.length - 1]] = value
+}
+
+const applyTranslations = () => {
+  document.documentElement.lang = state.uiLanguage
+  const toggle = document.getElementById('languageToggle')
+  toggle.dataset.lang = state.uiLanguage
+  toggle.setAttribute('aria-label', msg('languageToggleAria'))
+
+  document.querySelectorAll('[data-i18n]').forEach((element) => {
+    element.innerHTML = staticText(element.dataset.i18n)
+  })
+  document.querySelectorAll('[data-i18n-placeholder]').forEach((element) => {
+    element.setAttribute('placeholder', placeholderText(element.dataset.i18nPlaceholder))
+  })
 }
 
 const bindTabs = () => {
   document.querySelectorAll('.tab').forEach((button) => {
     button.addEventListener('click', () => {
-      const { tab } = button.dataset
-
       document.querySelectorAll('.tab').forEach((item) => item.classList.remove('active'))
       document.querySelectorAll('.panel').forEach((panel) => panel.classList.remove('active'))
-
       button.classList.add('active')
-      document.getElementById(tab).classList.add('active')
+      document.getElementById(button.dataset.tab).classList.add('active')
     })
   })
 }
 
 const renderMeta = (meta) => {
-  const metaInfo = document.getElementById('metaInfo')
-  metaInfo.innerHTML = [
-    ['配置文件', meta.configPath],
-    ['日志文件', meta.logPath],
-    ['选项卡', meta.tabs.join(', ')]
+  state.meta = meta
+  const panels = ['panelOverview', 'panelAnki', 'panelModels', 'panelTasks', 'panelAi', 'panelLogs', 'panelSettings']
+    .map((key) => msg(key))
+    .join(', ')
+
+  document.getElementById('metaInfo').innerHTML = [
+    [msg('metaConfigFile'), meta.configPath],
+    [msg('metaLogFile'), meta.logPath],
+    [msg('metaPanels'), panels]
   ]
-    .map(([key, value]) => `<div><dt>${key}</dt><dd>${value}</dd></div>`)
+    .map(([key, value]) => `<div><dt>${escapeHtml(key)}</dt><dd>${escapeHtml(value)}</dd></div>`)
     .join('')
 }
 
 const renderSelectOptions = (elementId, values, selectedValue, placeholder, mapLabel) => {
   const element = document.getElementById(elementId)
   element.innerHTML = ''
-
   const placeholderOption = document.createElement('option')
   placeholderOption.value = ''
   placeholderOption.textContent = placeholder
@@ -127,89 +147,137 @@ const renderSelectOptions = (elementId, values, selectedValue, placeholder, mapL
   })
 
   if (!values.includes(selectedValue || '')) {
-    element.value = values[0] || ''
+    element.value = selectedValue || ''
   }
+}
+
+const getFieldSelectionValue = (elementId, availableFields, fallbackValue) => {
+  const currentValue = document.getElementById(elementId).value
+  if (currentValue && availableFields.includes(currentValue)) {
+    return currentValue
+  }
+
+  const savedValue = getValueAtPath(state.config, configFields[elementId])
+  if (savedValue && availableFields.includes(savedValue)) {
+    return savedValue
+  }
+
+  return fallbackValue && availableFields.includes(fallbackValue) ? fallbackValue : ''
 }
 
 const renderConfig = (config) => {
   state.config = structuredClone(config)
+  state.uiLanguage = resolveUiLanguage(config)
   document.getElementById('projectName').textContent = config.app.projectName
 
-  Object.entries(fields).forEach(([elementId, path]) => {
+  Object.entries(configFields).forEach(([elementId, path]) => {
     const element = document.getElementById(elementId)
+    if (!element) return
     const value = getValueAtPath(config, path)
-
-    if (!element) {
-      return
-    }
-
     if (element.type === 'checkbox') {
       element.checked = Boolean(value)
-      return
+    } else {
+      element.value = value ?? ''
     }
-
-    element.value = value ?? ''
   })
+
+  applyTranslations()
 }
+
+const mappingModeLabel = (mode) =>
+  ({
+    'generic-single': staticText('mappingModeGenericSingle'),
+    'generic-prefix': staticText('mappingModeGenericPrefix'),
+    jlpt: staticText('mappingModeJlpt'),
+    greenbook: staticText('mappingModeGreenbook'),
+    'legacy-auto': staticText('mappingModeLegacyAuto')
+  })[mode] || mode
 
 const renderAnkiStatus = (status) => {
   state.anki.status = status
-  const panel = document.getElementById('ankiStatusPanel')
+  document.getElementById('ankiStatusPanel').innerHTML = status.ok
+    ? `<span class="pill success">${escapeHtml(msg('ankiConnectedPill'))}</span> ${escapeHtml(`AnkiConnect ${status.version} @ ${status.url}`)}`
+    : `<span class="pill danger">${escapeHtml(msg('ankiUnavailablePill'))}</span> ${escapeHtml(status.error || 'Unknown error')}`
+}
 
-  if (status.ok) {
-    panel.innerHTML = `<span class="pill success">连接成功</span> AnkiConnect ${escapeHtml(status.version)} · ${escapeHtml(status.url)}`
-    return
-  }
+const renderAnkiFieldSelectors = (preview) => {
+  const availableFields = [...new Set(preview.fields || [])].sort((left, right) => left.localeCompare(right))
+  const suggestedSource = preview.detectedProfiles?.suggestedSourceFields?.[0] || ''
+  const suggestedTarget = preview.detectedProfiles?.suggestedTargetFields?.[0] || ''
 
-  panel.innerHTML = `<span class="pill danger">连接失败</span> ${escapeHtml(status.error || '未知错误')}`
+  renderSelectOptions(
+    'genericSourceField',
+    availableFields,
+    getFieldSelectionValue('genericSourceField', availableFields, suggestedSource),
+    staticText('placeholderPreviewDeckFirst')
+  )
+  renderSelectOptions(
+    'genericTargetField',
+    availableFields,
+    getFieldSelectionValue('genericTargetField', availableFields, suggestedTarget),
+    staticText('placeholderPreviewDeckFirst')
+  )
+  renderSelectOptions(
+    'greenBookSourceField',
+    availableFields,
+    getFieldSelectionValue('greenBookSourceField', availableFields, suggestedSource),
+    staticText('placeholderPreviewDeckFirst')
+  )
+  renderSelectOptions(
+    'greenBookTargetField',
+    availableFields,
+    getFieldSelectionValue('greenBookTargetField', availableFields, suggestedTarget),
+    staticText('placeholderPreviewDeckFirst')
+  )
 }
 
 const renderAnkiPreview = (preview) => {
   state.anki.preview = preview
-
   document.getElementById('ankiPreviewSummary').innerHTML = [
-    `卡组：<strong>${escapeHtml(preview.deck)}</strong>`,
-    `笔记模型：<strong>${escapeHtml(preview.noteType || '自动/全部模型')}</strong>`,
-    `总笔记数：<strong>${escapeHtml(preview.totalNotes)}</strong>`,
-    `预览样本：<strong>${escapeHtml(preview.previewedNotes)}</strong>`
-  ].join(' · ')
+    `${msg('previewSummaryDeck')}: <strong>${escapeHtml(preview.deck)}</strong>`,
+    `${msg('previewSummaryNoteTypes')}: <strong>${escapeHtml(preview.noteTypes.join(', ') || 'mixed')}</strong>`,
+    `${msg('previewSummaryPreviewedNotes')}: <strong>${escapeHtml(preview.previewedNotes)}</strong>`,
+    `${msg('previewSummaryTotalNotes')}: <strong>${escapeHtml(preview.totalNotes)}</strong>`
+  ].join(' | ')
 
   document.getElementById('ankiDetectedProfiles').innerHTML = [
-    preview.detectedProfiles.jlptCompatible ? '<span class="pill success">检测到 JLPT 多例句结构</span>' : '<span class="pill">未检测到 JLPT 多例句结构</span>',
-    preview.detectedProfiles.greenBookCompatible ? '<span class="pill success">检测到绿宝书单字段结构</span>' : '<span class="pill">未检测到绿宝书单字段结构</span>',
-    ...preview.detectedProfiles.suggestedSourceFields.slice(0, 6).map((field) => `<span class="pill">源字段建议：${escapeHtml(field)}</span>`),
-    ...preview.detectedProfiles.suggestedTargetFields.slice(0, 6).map((field) => `<span class="pill">目标字段建议：${escapeHtml(field)}</span>`)
+    `<span class="pill ${preview.detectedProfiles.jlptCompatible ? 'success' : ''}">${escapeHtml(
+      msg('previewJlptCompatible', { value: msg(preview.detectedProfiles.jlptCompatible ? 'yes' : 'no') })
+    )}</span>`,
+    `<span class="pill ${preview.detectedProfiles.greenBookCompatible ? 'success' : ''}">${escapeHtml(
+      msg('previewGreenbookCompatible', { value: msg(preview.detectedProfiles.greenBookCompatible ? 'yes' : 'no') })
+    )}</span>`,
+    ...preview.detectedProfiles.suggestedSourceFields.slice(0, 5).map((field) => `<span class="pill">${escapeHtml(msg('suggestedSource', { field }))}</span>`),
+    ...preview.detectedProfiles.suggestedTargetFields.slice(0, 5).map((field) => `<span class="pill">${escapeHtml(msg('suggestedTarget', { field }))}</span>`)
   ].join('')
 
   document.getElementById('ankiFieldStats').innerHTML = preview.fieldStats.length
     ? preview.fieldStats
         .map(
-          (field) => `
-            <article class="mini-card">
-              <strong>${escapeHtml(field.name)}</strong>
-              <div class="muted">非空样本数：${escapeHtml(field.nonEmptyCount)}</div>
-              <div>${escapeHtml(field.sampleValue || '（暂无样本）')}</div>
-            </article>
-          `
+          (field) => `<article class="mini-card"><strong>${escapeHtml(field.name)}</strong><div class="muted">${escapeHtml(
+            msg('fieldStatNonEmptySamples', { count: field.nonEmptyCount })
+          )}</div><div>${escapeHtml(field.sampleValue || msg('noSample'))}</div></article>`
         )
         .join('')
-    : '<div class="muted">当前卡组没有可用字段统计。</div>'
+    : `<div class="muted">${escapeHtml(msg('noFieldStats'))}</div>`
 
   document.getElementById('ankiSampleNotes').innerHTML = preview.samples.length
     ? preview.samples
         .map(
-          (sample) => `
-            <article class="mini-card">
-              <strong>笔记 ${escapeHtml(sample.noteId)}</strong>
-              <div class="muted">${escapeHtml(sample.modelName)}</div>
-              <div>${escapeHtml(sample.previewText)}</div>
-            </article>
-          `
+          (sample) => `<article class="mini-card"><strong>${escapeHtml(msg('noteLabel', { id: sample.noteId }))}</strong><div class="muted">${escapeHtml(
+            sample.modelName
+          )}</div><div>${escapeHtml(sample.previewText)}</div></article>`
         )
         .join('')
-    : '<div class="muted">当前卡组没有可预览的笔记。</div>'
+    : `<div class="muted">${escapeHtml(msg('noPreviewNotes'))}</div>`
 
-  renderSelectOptions('selectedNoteType', preview.noteTypes, document.getElementById('selectedNoteType').value, '自动/全部模型')
+  renderSelectOptions(
+    'selectedNoteType',
+    preview.noteTypes,
+    document.getElementById('selectedNoteType').value || state.config?.anki?.selectedNoteType,
+    msg('placeholderNoteTypeAuto')
+  )
+  renderAnkiFieldSelectors(preview)
 }
 
 const getCurrentLanguageNode = () =>
@@ -218,112 +286,84 @@ const getCurrentLanguageNode = () =>
 const getCurrentSeriesNode = () =>
   getCurrentLanguageNode()?.series.find((series) => series.name === document.getElementById('selectedSeries').value)
 
-const getCurrentCharacterNode = () =>
-  getVisibleCharacters().find((character) => character.key === document.getElementById('selectedCharacter').value)
-
 const getVisibleSeries = () => getCurrentLanguageNode()?.series || []
 
 const getVisibleCharacters = () => {
-  const seriesValue = document.getElementById('selectedSeries').value
   const language = getCurrentLanguageNode()
-
-  if (!language) {
-    return []
-  }
-
-  if (!seriesValue || seriesValue === '__ALL__') {
-    return language.series.flatMap((series) => series.characters)
-  }
-
-  return getCurrentSeriesNode()?.characters || []
+  const seriesValue = document.getElementById('selectedSeries').value
+  if (!language) return []
+  return !seriesValue || seriesValue === '__ALL__' ? language.series.flatMap((series) => series.characters) : getCurrentSeriesNode()?.characters || []
 }
 
+const getCurrentCharacterNode = () =>
+  getVisibleCharacters().find((character) => character.key === document.getElementById('selectedCharacter').value)
+
 const getCharacterWeightValue = (characterKey) => {
-  const weights = state.config?.voiceLibrary?.characterWeights || {}
-  const value = weights[characterKey]
+  const value = state.config?.voiceLibrary?.characterWeights?.[characterKey]
   return typeof value === 'number' && Number.isFinite(value) ? value : 1
 }
 
-const getCurrentWeightCharacters = () => {
-  return getVisibleCharacters()
-}
-
 const updateCharacterWeight = (characterKey, rawValue) => {
-  if (!state.config.voiceLibrary.characterWeights) {
-    state.config.voiceLibrary.characterWeights = {}
-  }
-
+  state.config.voiceLibrary.characterWeights ||= {}
   const numericValue = Number(rawValue)
   state.config.voiceLibrary.characterWeights[characterKey] = Number.isFinite(numericValue) ? Math.max(0, numericValue) : 1
 }
 
 const renderCharacterWeightEditor = () => {
-  const characters = getCurrentWeightCharacters()
+  const characters = getVisibleCharacters()
   const summary = document.getElementById('weightEditorSummary')
   const container = document.getElementById('weightEditor')
-
   if (!characters.length) {
-    summary.textContent = '请先扫描模型库并选择语言/作品。'
+    summary.textContent = msg('weightEditorEmpty')
     container.innerHTML = ''
     return
   }
-
-  summary.textContent = `当前共 ${characters.length} 个角色，可直接批量修改权重。默认权重为 1。`
+  summary.textContent = msg('weightEditorSummary', { count: characters.length })
   container.innerHTML = characters
     .map(
-      (character) => `
-        <div class="weight-row" data-character-key="${escapeHtml(character.key)}">
-          <div class="weight-meta">
-            <strong>${escapeHtml(character.name)}</strong>
-            <span class="muted">${escapeHtml(character.series)} · ${escapeHtml(character.models.length)} 个模型 · ${escapeHtml(character.referenceAudios.length)} 个参考音频</span>
-          </div>
-          <div class="weight-actions">
-            <button class="secondary preview-audio-button" data-preview-key="${escapeHtml(character.referenceAudios[0]?.key || '')}" ${character.referenceAudios[0] ? '' : 'disabled'}>试听默认</button>
-            <input
-              class="weight-input"
-              type="number"
-              min="0"
-              step="0.1"
-              value="${escapeHtml(getCharacterWeightValue(character.key))}"
-              data-weight-key="${escapeHtml(character.key)}"
-            />
-          </div>
-        </div>
-      `
+      (character) => `<div class="weight-row"><div class="weight-meta"><strong>${escapeHtml(character.name)}</strong><span class="muted">${escapeHtml(
+        msg('weightEditorMeta', { series: character.series, models: character.models.length, references: character.referenceAudios.length })
+      )}</span></div><div class="weight-actions"><button class="secondary preview-audio-button" data-preview-key="${escapeHtml(
+        character.referenceAudios[0]?.key || ''
+      )}" ${character.referenceAudios[0] ? '' : 'disabled'}>${escapeHtml(msg('previewDefaultAudio'))}</button><input class="weight-input" type="number" min="0" step="0.1" value="${escapeHtml(
+        getCharacterWeightValue(character.key)
+      )}" data-weight-key="${escapeHtml(character.key)}" /></div></div>`
     )
     .join('')
 
-  container.querySelectorAll('.weight-input').forEach((input) => {
+  container.querySelectorAll('.weight-input').forEach((input) =>
     input.addEventListener('input', (event) => {
       updateCharacterWeight(event.target.dataset.weightKey, event.target.value)
+      queueAutoSave()
     })
-  })
-
-  container.querySelectorAll('.preview-audio-button').forEach((button) => {
-    button.addEventListener('click', () => playReferenceAudio(button.dataset.previewKey))
-  })
+  )
+  container.querySelectorAll('.preview-audio-button').forEach((button) => button.addEventListener('click', () => playReferenceAudio(button.dataset.previewKey)))
 }
 
 const syncEmotionOptions = () => {
   const character = getCurrentCharacterNode()
   const configEmotion = document.getElementById('selectedEmotion').value || state.config?.voiceLibrary?.selectedEmotion || 'neutral'
   const emotions = character?.availableEmotions?.length ? character.availableEmotions : ['neutral']
-
-  renderSelectOptions('selectedEmotion', emotions, configEmotion, '请选择情绪')
-  renderSelectOptions('referenceAudioEmotion', emotions, document.getElementById('referenceAudioEmotion').value || state.config?.gptSovits?.referenceAudioEmotion || 'neutral', '请选择默认情绪')
+  renderSelectOptions('selectedEmotion', emotions, configEmotion, msg('placeholderSelectEmotion'))
+  renderSelectOptions(
+    'referenceAudioEmotion',
+    emotions,
+    document.getElementById('referenceAudioEmotion').value || state.config?.gptSovits?.referenceAudioEmotion || 'neutral',
+    msg('placeholderSelectDefaultEmotion')
+  )
 }
 
 const syncReferenceAudioOptions = () => {
   const character = getCurrentCharacterNode()
-  const referenceItems = character?.referenceAudios || []
+  const references = character?.referenceAudios || []
   renderSelectOptions(
     'selectedReferenceAudio',
-    referenceItems.map((item) => item.key),
+    references.map((item) => item.key),
     document.getElementById('selectedReferenceAudio').value || state.config?.voiceLibrary?.selectedReferenceAudio,
-    '请选择参考音频',
+    msg('placeholderSelectReferenceAudio'),
     (key) => {
-      const item = referenceItems.find((entry) => entry.key === key)
-      return item ? `${item.displayName} · ${item.emotion}` : key
+      const item = references.find((entry) => entry.key === key)
+      return item ? `${item.displayName} | ${item.emotion}` : key
     }
   )
   syncEmotionOptions()
@@ -336,10 +376,10 @@ const syncModelOptions = () => {
     'selectedModel',
     models.map((item) => item.key),
     document.getElementById('selectedModel').value || state.config?.voiceLibrary?.selectedModel,
-    '请选择模型',
+    msg('placeholderSelectModel'),
     (key) => {
       const model = models.find((entry) => entry.key === key)
-      return model ? `${model.displayName} · ${model.source}` : key
+      return model ? `${model.displayName} | ${model.source}` : key
     }
   )
   syncReferenceAudioOptions()
@@ -351,21 +391,13 @@ const syncCharacterOptions = () => {
     'selectedCharacter',
     ['__ALL__', ...characters.map((item) => item.key)],
     document.getElementById('selectedCharacter').value || state.config?.voiceLibrary?.selectedCharacter,
-    '请选择角色',
-    (value) => (value === '__ALL__' ? '全部角色（当前范围）' : value)
+    msg('placeholderSelectCharacter'),
+    (value) => {
+      if (value === '__ALL__') return msg('optionAllVisibleCharacters')
+      const character = characters.find((item) => item.key === value)
+      return character ? `${character.series} / ${character.name}` : value
+    }
   )
-  const characterSelect = document.getElementById('selectedCharacter')
-  ;[...characterSelect.options].forEach((option) => {
-    if (!option.value || option.value === '__ALL__') {
-      return
-    }
-
-    const character = characters.find((item) => item.key === option.value)
-    if (character) {
-      option.textContent = `${character.series} / ${character.name}`
-    }
-  })
-
   syncModelOptions()
 }
 
@@ -375,266 +407,245 @@ const syncSeriesOptions = () => {
     'selectedSeries',
     ['__ALL__', ...seriesItems.map((item) => item.name)],
     document.getElementById('selectedSeries').value || state.config?.voiceLibrary?.selectedSeries,
-    '请选择作品/游戏/动漫',
-    (value) => (value === '__ALL__' ? '全部作品（当前语言）' : value)
+    msg('placeholderSelectSeries'),
+    (value) => (value === '__ALL__' ? msg('optionAllVisibleSeries') : value)
   )
   syncCharacterOptions()
 }
 
 const renderGptSovitsStatus = (status) => {
   state.gptSovits.status = status
-  const panel = document.getElementById('gptSovitsStatusPanel')
-
-  if (status.ok) {
-    panel.innerHTML = `<span class="pill success">服务可达</span> ${escapeHtml(status.endpoint)} · HTTP ${escapeHtml(status.statusCode)}`
-    return
-  }
-
-  panel.innerHTML = `<span class="pill danger">服务未启动</span> ${escapeHtml(status.error || '未知错误')}`
+  document.getElementById('gptSovitsStatusPanel').innerHTML = status.ok
+    ? `<span class="pill success">${escapeHtml(msg('gptReachablePill'))}</span> ${escapeHtml(`${status.endpoint} | HTTP ${status.statusCode}`)}`
+    : `<span class="pill danger">${escapeHtml(msg('gptUnavailablePill'))}</span> ${escapeHtml(status.error || 'Unknown error')}`
 }
 
 const renderAiStatus = (status) => {
-  const panel = document.getElementById('aiStatusPanel')
-
-  if (status.ok) {
-    panel.innerHTML = `<span class="pill success">AI 已配置</span> ${escapeHtml(status.model)} · ${escapeHtml(status.apiBaseUrl)}`
-    return
-  }
-
-  panel.innerHTML = `<span class="pill danger">AI 未就绪</span> ${escapeHtml(status.error || '未知错误')}`
-}
-
-const renderGptLibrary = (library) => {
-  state.gptSovits.library = library
-
-  document.getElementById('gptLibrarySummary').innerHTML = [
-    `扫描目录：<strong>${escapeHtml(library.characterVoiceRoot)}</strong>`,
-    `语言：<strong>${escapeHtml(library.stats.languageCount)}</strong>`,
-    `作品：<strong>${escapeHtml(library.stats.seriesCount)}</strong>`,
-    `角色：<strong>${escapeHtml(library.stats.characterCount)}</strong>`,
-    `模型：<strong>${escapeHtml(library.stats.modelCount)}</strong>`,
-    `参考音频：<strong>${escapeHtml(library.stats.referenceAudioCount)}</strong>`
-  ].join(' · ')
-
-  document.getElementById('gptLibraryWarnings').innerHTML = library.warnings.length
-    ? library.warnings.slice(0, 10).map((warning) => `<span class="pill">${escapeHtml(warning)}</span>`).join('')
-    : '<span class="pill success">未发现明显扫描问题</span>'
-
-  renderSelectOptions('selectedLanguage', library.languages.map((item) => item.name), document.getElementById('selectedLanguage').value || state.config?.voiceLibrary?.selectedLanguage, '请选择语言')
-  syncSeriesOptions()
-  renderVisibleLibraryDetails()
-  renderCharacterWeightEditor()
+  state.ai.status = status
+  document.getElementById('aiStatusPanel').innerHTML = status.ok
+    ? `<span class="pill success">${escapeHtml(msg('aiConfiguredPill'))}</span> ${escapeHtml(`${status.model} | ${status.apiBaseUrl}`)}`
+    : `<span class="pill danger">${escapeHtml(msg('aiNotReadyPill'))}</span> ${escapeHtml(status.error || 'Unknown error')}`
 }
 
 const renderVisibleLibraryDetails = () => {
   const language = getCurrentLanguageNode()
   const characters = getVisibleCharacters()
   const container = document.getElementById('gptLibraryDetails')
-
   if (!language) {
-    container.innerHTML = '<div class="muted">请先选择语言。</div>'
+    container.innerHTML = `<div class="muted">${escapeHtml(msg('libraryChooseLanguage'))}</div>`
     return
   }
-
   if (!characters.length) {
-    container.innerHTML = '<div class="muted">当前范围内没有模型数据。</div>'
+    container.innerHTML = `<div class="muted">${escapeHtml(msg('libraryNoCharacters'))}</div>`
     return
   }
-
   container.innerHTML = characters
     .map(
-      (character) => `
-        <article class="mini-card">
-          <strong>${escapeHtml(language.name)} / ${escapeHtml(character.series)} / ${escapeHtml(character.name)}</strong>
-          <div class="muted">模型 ${escapeHtml(character.models.length)} 个 · 参考音频 ${escapeHtml(character.referenceAudios.length)} 个</div>
-          <div>${escapeHtml(character.models.map((model) => model.displayName).join(' / ') || '无模型')}</div>
-        </article>
-      `
+      (character) => `<article class="mini-card"><strong>${escapeHtml(language.name)} / ${escapeHtml(character.series)} / ${escapeHtml(
+        character.name
+      )}</strong><div class="muted">${escapeHtml(
+        msg('libraryModelsAndRefs', { models: character.models.length, references: character.referenceAudios.length })
+      )}</div><div>${escapeHtml(character.models.map((model) => model.displayName).join(' / ') || msg('libraryNoModels'))}</div></article>`
     )
     .join('')
+}
+
+const renderGptLibrary = (library) => {
+  state.gptSovits.library = library
+  document.getElementById('gptLibrarySummary').innerHTML = [
+    `${msg('librarySummaryScanned')}: <strong>${escapeHtml(library.characterVoiceRoot)}</strong>`,
+    `${msg('librarySummaryLanguages')}: <strong>${escapeHtml(library.stats.languageCount)}</strong>`,
+    `${msg('librarySummarySeries')}: <strong>${escapeHtml(library.stats.seriesCount)}</strong>`,
+    `${msg('librarySummaryCharacters')}: <strong>${escapeHtml(library.stats.characterCount)}</strong>`,
+    `${msg('librarySummaryModels')}: <strong>${escapeHtml(library.stats.modelCount)}</strong>`,
+    `${msg('librarySummaryReferences')}: <strong>${escapeHtml(library.stats.referenceAudioCount)}</strong>`
+  ].join(' | ')
+  document.getElementById('gptLibraryWarnings').innerHTML = library.warnings.length
+    ? library.warnings.slice(0, 10).map((warning) => `<span class="pill">${escapeHtml(warning)}</span>`).join('')
+    : `<span class="pill success">${escapeHtml(msg('libraryNoWarnings'))}</span>`
+  renderSelectOptions(
+    'selectedLanguage',
+    library.languages.map((item) => item.name),
+    document.getElementById('selectedLanguage').value || state.config?.voiceLibrary?.selectedLanguage,
+    msg('placeholderSelectLanguage')
+  )
+  syncSeriesOptions()
+  renderVisibleLibraryDetails()
+  renderCharacterWeightEditor()
 }
 
 let previewAudioPlayer = null
 
 const playReferenceAudio = (referenceKey) => {
   if (!referenceKey) {
-    setStatus('当前角色没有可试听的默认参考音频')
+    setStatus(msg('statusAudioPreviewUnavailable'))
     return
   }
-
-  if (previewAudioPlayer) {
-    previewAudioPlayer.pause()
-  }
-
+  previewAudioPlayer?.pause()
   previewAudioPlayer = new Audio(`/api/gpt-sovits/reference-audio?key=${encodeURIComponent(referenceKey)}`)
-  previewAudioPlayer.play().catch((error) => {
-    setStatus(`试听失败：${error.message}`)
-  })
+  previewAudioPlayer.play().catch((error) => setStatus(msg('statusAudioPreviewFailed', { message: error.message })))
 }
 
 const renderTaskStatus = (task) => {
   state.task.status = task
   const panel = document.getElementById('taskStatusPanel')
-
   if (!task || task.phase === 'idle') {
-    panel.innerHTML = '等待任务开始...'
+    panel.textContent = staticText('taskStatusIdle')
     return
   }
-
   const typeClass = task.phase === 'completed' ? 'success' : task.phase === 'failed' ? 'danger' : ''
-  panel.innerHTML = `<span class="pill ${typeClass}">状态：${escapeHtml(task.phase)}</span> ${escapeHtml(task.message)} · ${escapeHtml(task.processed)}/${escapeHtml(task.total)} · 成功 ${escapeHtml(task.success)} · 失败 ${escapeHtml(task.failed)} · 跳过 ${escapeHtml(task.skipped)}`
+  panel.innerHTML = `<span class="pill ${typeClass}">${escapeHtml(msg('taskState'))}: ${escapeHtml(task.phase)}</span> ${escapeHtml(task.message)} | ${escapeHtml(
+    msg('taskMetrics', { processed: task.processed, total: task.total, success: task.success, failed: task.failed, skipped: task.skipped })
+  )}`
 }
 
 const renderTaskPlan = (plan) => {
   state.task.plan = plan
   document.getElementById('taskPlanSummary').innerHTML = [
-    `模式：<strong>${escapeHtml(plan.mode)}</strong>`,
-    `卡组：<strong>${escapeHtml(plan.deck)}</strong>`,
-    `本次计划处理：<strong>${escapeHtml(plan.totalItems)}</strong>`,
-    `跳过：<strong>${escapeHtml(plan.skippedItems)}</strong>`
-  ].join(' · ')
-
+    `${msg('taskSummaryMode')}: <strong>${escapeHtml(mappingModeLabel(plan.mode))}</strong>`,
+    `${msg('taskSummaryDeck')}: <strong>${escapeHtml(plan.deck)}</strong>`,
+    `${msg('taskSummaryItems')}: <strong>${escapeHtml(plan.totalItems)}</strong>`,
+    `${msg('taskSummarySkipped')}: <strong>${escapeHtml(plan.skippedItems)}</strong>`
+  ].join(' | ')
   document.getElementById('taskPlanGroups').innerHTML = plan.groups?.length
-    ? plan.groups.map((group) => `<span class="pill">${escapeHtml(group.characterName)} × ${escapeHtml(group.itemCount)}</span>`).join('')
-    : '<span class="pill">暂无分组</span>'
-
+    ? plan.groups.map((group) => `<span class="pill">${escapeHtml(msg('taskGroupCount', { name: group.characterName, count: group.itemCount }))}</span>`).join('')
+    : `<span class="pill">${escapeHtml(msg('noTaskGroups'))}</span>`
   document.getElementById('taskPlanItems').innerHTML = plan.items.length
     ? plan.items
         .map(
-          (item) => `
-            <article class="mini-card">
-              <strong>笔记 ${escapeHtml(item.noteId)}</strong>
-              <div class="muted">${escapeHtml(item.sourceField)} → ${escapeHtml(item.targetField)}</div>
-              <div class="muted">${escapeHtml(item.assignedCharacterName || '未分配角色')} · ${escapeHtml(item.assignedReferenceName || '未分配参考音频')}</div>
-              <div>${escapeHtml(item.text.slice(0, 140))}</div>
-            </article>
-          `
+          (item) => `<article class="mini-card"><strong>${escapeHtml(msg('noteLabel', { id: item.noteId }))}</strong><div class="muted">${escapeHtml(
+            item.sourceField
+          )} -> ${escapeHtml(item.targetField)}</div><div class="muted">${escapeHtml(item.assignedCharacterName || msg('taskItemVoicePending'))} | ${escapeHtml(
+            item.assignedReferenceName || msg('taskItemReferencePending')
+          )}</div><div>${escapeHtml(item.text.slice(0, 140))}</div></article>`
         )
         .join('')
-    : '<div class="muted">当前配置下没有可生成的条目。</div>'
-}
-
-const saveCharacterWeights = async () => {
-  await saveConfig()
-  renderCharacterWeightEditor()
-  setStatus('角色权重已保存到配置')
+    : `<div class="muted">${escapeHtml(msg('noEligibleItems'))}</div>`
 }
 
 const collectConfig = () => {
   const nextConfig = structuredClone(state.config)
-
-  Object.entries(fields).forEach(([elementId, path]) => {
+  nextConfig.app.uiLanguage = state.uiLanguage
+  Object.entries(configFields).forEach(([elementId, path]) => {
     const element = document.getElementById(elementId)
-
-    if (!element) {
-      return
-    }
-
-    const value = element.type === 'checkbox' ? element.checked : element.value
-    setValueAtPath(nextConfig, path, value)
+    if (!element) return
+    setValueAtPath(nextConfig, path, element.type === 'checkbox' ? element.checked : element.value)
   })
-
   return nextConfig
 }
 
+const saveConfig = async ({ auto = false } = {}) => {
+  if (!state.config || state.isSaving) return
+  state.isSaving = true
+  if (!auto) setStatus(msg('statusSaving'))
+  try {
+    const payload = await fetchJson('/api/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(collectConfig())
+    })
+    renderConfig(payload.config)
+    if (state.meta) renderMeta(state.meta)
+    setStatus(msg(auto ? 'statusAutoSaved' : 'statusSaved'))
+  } finally {
+    state.isSaving = false
+  }
+}
+
+const autoSaveScheduler = createAutoSaveScheduler(() => {
+  void saveConfig({ auto: true }).catch((error) => setStatus(msg('failSaveConfig', { message: error.message })))
+}, 700)
+
+const queueAutoSave = () => {
+  if (!state.config) return
+  setStatus(msg('statusAutoSavePending'))
+  autoSaveScheduler.schedule('config-change')
+}
+
 const loadBootstrap = async () => {
-  setStatus('正在加载项目配置...')
+  setStatus(msg('statusLoading'))
   const payload = await fetchJson('/api/bootstrap')
   renderConfig(payload.config)
   renderMeta(payload.meta)
-  setStatus('配置加载完成')
-}
-
-const saveConfig = async () => {
-  setStatus('正在保存配置...')
-  const payload = await fetchJson('/api/config', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify(collectConfig())
-  })
-  renderConfig(payload.config)
-  setStatus('配置已保存')
+  setStatus(msg('statusLoaded'))
 }
 
 const refreshLogs = async () => {
   const payload = await fetchJson('/api/logs?limit=200')
   state.logs = payload.lines
-  document.getElementById('logViewer').textContent = state.logs.join('\n') || '当前暂无日志'
+  document.getElementById('logViewer').textContent = state.logs.join('\n') || msg('logsEmpty')
 }
 
 const writeDemoLog = async () => {
   await fetchJson('/api/logs/demo', { method: 'POST' })
   await refreshLogs()
-  setStatus('已写入测试日志')
+  setStatus(msg('statusDemoLogsWritten'))
 }
 
 const testAnkiConnection = async () => {
-  setStatus('正在测试 AnkiConnect...')
-  const url = document.getElementById('ankiConnectUrl').value
-  const status = await fetchJson(`/api/anki/status?url=${encodeURIComponent(url)}`)
+  setStatus(msg('statusTestingAnki'))
+  const status = await fetchJson(`/api/anki/status?url=${encodeURIComponent(document.getElementById('ankiConnectUrl').value)}`)
   renderAnkiStatus(status)
-  setStatus(status.ok ? 'AnkiConnect 已连接' : 'AnkiConnect 连接失败')
+  setStatus(msg(status.ok ? 'statusAnkiConnected' : 'statusAnkiFailed'))
 }
 
 const loadAnkiDecks = async () => {
-  setStatus('正在读取 Anki 卡组...')
-  const url = document.getElementById('ankiConnectUrl').value
-  const payload = await fetchJson(`/api/anki/decks?url=${encodeURIComponent(url)}`)
+  setStatus(msg('statusLoadingDecks'))
+  const payload = await fetchJson(`/api/anki/decks?url=${encodeURIComponent(document.getElementById('ankiConnectUrl').value)}`)
   state.anki.decks = payload.decks
-  renderSelectOptions('selectedDeck', payload.decks, document.getElementById('selectedDeck').value || state.config?.anki?.selectedDeck, '请选择卡组')
-  setStatus(`已加载 ${payload.decks.length} 个卡组`)
+  renderSelectOptions('selectedDeck', payload.decks, document.getElementById('selectedDeck').value || state.config?.anki?.selectedDeck, msg('placeholderSelectDeck'))
+  setStatus(msg('statusDecksLoaded', { count: payload.decks.length }))
 }
 
 const previewCurrentDeck = async () => {
   const deck = document.getElementById('selectedDeck').value
   const noteType = document.getElementById('selectedNoteType').value
-
   if (!deck) {
-    setStatus('请先选择卡组')
+    setStatus(msg('statusNeedDeckBeforePreview'))
+    return
+  }
+  setStatus(msg('statusPreviewingDeck'))
+  const payload = await fetchJson(
+    `/api/anki/deck-preview?deck=${encodeURIComponent(deck)}&noteType=${encodeURIComponent(noteType)}&limit=8&url=${encodeURIComponent(document.getElementById('ankiConnectUrl').value)}`
+  )
+  renderAnkiPreview(payload.preview)
+  setStatus(msg('statusPreviewLoaded'))
+}
+
+const previewCurrentDeckIfSelected = async () => {
+  if (!document.getElementById('selectedDeck').value) {
     return
   }
 
-  setStatus('正在分析当前卡组字段与样本...')
-  const url = document.getElementById('ankiConnectUrl').value
-  const payload = await fetchJson(
-    `/api/anki/deck-preview?deck=${encodeURIComponent(deck)}&noteType=${encodeURIComponent(noteType)}&limit=8&url=${encodeURIComponent(url)}`
-  )
-  renderAnkiPreview(payload.preview)
-  setStatus('卡组预览已更新')
+  await previewCurrentDeck()
 }
 
 const testGptSovitsService = async () => {
-  setStatus('正在检测 GPT-SoVITS 服务...')
-  const endpoint = document.getElementById('gptApiEndpoint').value
-  const payload = await fetchJson(`/api/gpt-sovits/status?endpoint=${encodeURIComponent(endpoint)}`)
+  setStatus(msg('statusTestingGpt'))
+  const payload = await fetchJson(`/api/gpt-sovits/status?endpoint=${encodeURIComponent(document.getElementById('gptApiEndpoint').value)}`)
   renderGptSovitsStatus(payload)
-  setStatus(payload.ok ? 'GPT-SoVITS 服务可达' : 'GPT-SoVITS 服务未启动')
+  setStatus(msg(payload.ok ? 'statusGptConnected' : 'statusGptFailed'))
 }
 
 const testAiService = async () => {
-  setStatus('正在检测 AI 连通性...')
+  setStatus(msg('statusTestingAi'))
   await saveConfig()
   const status = await fetchJson('/api/ai/status')
   renderAiStatus(status)
-
   if (!status.ok) {
-    setStatus('AI 尚未配置完成')
+    setStatus(msg('statusAiNotReady'))
     return
   }
-
   const payload = await fetchJson('/api/ai/test', { method: 'POST' })
   renderAiStatus({ ok: payload.result.ok, model: state.config.ai.model, apiBaseUrl: state.config.ai.apiBaseUrl })
-  setStatus(payload.result.ok ? 'AI 连通性正常' : 'AI 测试失败')
+  setStatus(msg(payload.result.ok ? 'statusAiPassed' : 'statusAiFailed'))
 }
 
 const scanGptSovitsLibrary = async () => {
-  setStatus('正在扫描 GPT-SoVITS 模型库...')
-  const rootDir = document.getElementById('gptRootDir').value
-  const payload = await fetchJson(`/api/gpt-sovits/library?rootDir=${encodeURIComponent(rootDir)}`)
+  setStatus(msg('statusScanningLibrary'))
+  const payload = await fetchJson(`/api/gpt-sovits/library?rootDir=${encodeURIComponent(document.getElementById('gptRootDir').value)}`)
   renderGptLibrary(payload.library)
-  setStatus('模型库扫描完成')
+  setStatus(msg('statusLibraryScanned'))
 }
 
 const refreshTaskStatus = async () => {
@@ -643,57 +654,93 @@ const refreshTaskStatus = async () => {
 }
 
 const buildTaskPlan = async () => {
-  setStatus('正在生成任务计划...')
+  setStatus(msg('statusBuildingPlan'))
   await saveConfig()
-  const limit = Number(document.getElementById('taskLimit').value || '1')
-  const payload = await fetchJson(`/api/tasks/plan?limit=${encodeURIComponent(limit)}`)
+  const payload = await fetchJson(`/api/tasks/plan?limit=${encodeURIComponent(Number(document.getElementById('taskLimit').value || '1'))}`)
   renderTaskPlan(payload.plan)
-  setStatus('任务计划已更新')
+  setStatus(msg('statusPlanBuilt'))
 }
 
 const setTaskLimitToDeckMax = async () => {
   const selectedDeck = document.getElementById('selectedDeck').value
   const selectedNoteType = document.getElementById('selectedNoteType').value
-
   if (!selectedDeck) {
-    setStatus('请先选择卡组')
+    setStatus(msg('statusNeedDeckBeforeMax'))
     return
   }
-
   if (state.anki.preview?.deck === selectedDeck && (state.anki.preview?.noteType || '') === (selectedNoteType || '')) {
     document.getElementById('taskLimit').value = String(state.anki.preview.totalNotes)
-    setStatus(`已将任务上限设置为当前卡组总笔记数 ${state.anki.preview.totalNotes}`)
+    setStatus(msg('statusSetTaskLimit', { count: state.anki.preview.totalNotes }))
     return
   }
-
-  const url = document.getElementById('ankiConnectUrl').value
   const payload = await fetchJson(
-    `/api/anki/deck-preview?deck=${encodeURIComponent(selectedDeck)}&noteType=${encodeURIComponent(selectedNoteType)}&limit=1&url=${encodeURIComponent(url)}`
+    `/api/anki/deck-preview?deck=${encodeURIComponent(selectedDeck)}&noteType=${encodeURIComponent(selectedNoteType)}&limit=1&url=${encodeURIComponent(document.getElementById('ankiConnectUrl').value)}`
   )
-
   document.getElementById('taskLimit').value = String(payload.preview.totalNotes)
-  setStatus(`已将任务上限设置为当前卡组总笔记数 ${payload.preview.totalNotes}`)
+  setStatus(msg('statusSetTaskLimit', { count: payload.preview.totalNotes }))
 }
 
 const runTask = async () => {
-  setStatus('正在启动生成任务...')
+  setStatus(msg('statusStartingTask'))
   await saveConfig()
-  const limit = Number(document.getElementById('taskLimit').value || '1')
   const payload = await fetchJson('/api/tasks/run', {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({ limit })
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ limit: Number(document.getElementById('taskLimit').value || '1') })
   })
   renderTaskStatus(payload.task)
-  setStatus('任务已启动')
+  setStatus(msg('statusTaskStarted'))
+}
+
+const saveCharacterWeights = async () => {
+  await saveConfig()
+  renderCharacterWeightEditor()
+  setStatus(msg('statusWeightSaved'))
+}
+
+const rerenderForLanguageChange = () => {
+  applyTranslations()
+  if (state.meta) renderMeta(state.meta)
+  if (state.anki.decks.length) {
+    renderSelectOptions('selectedDeck', state.anki.decks, document.getElementById('selectedDeck').value || state.config?.anki?.selectedDeck, msg('placeholderSelectDeck'))
+  }
+  if (state.anki.status) renderAnkiStatus(state.anki.status)
+  if (state.anki.preview) renderAnkiPreview(state.anki.preview)
+  if (state.gptSovits.status) renderGptSovitsStatus(state.gptSovits.status)
+  if (state.gptSovits.library) renderGptLibrary(state.gptSovits.library)
+  if (state.ai.status) renderAiStatus(state.ai.status)
+  if (state.task.status) renderTaskStatus(state.task.status)
+  if (state.task.plan) renderTaskPlan(state.task.plan)
+  document.getElementById('logViewer').textContent = state.logs.join('\n') || msg('logsEmpty')
+}
+
+const toggleLanguage = async () => {
+  state.uiLanguage = getNextUiLanguage(state.uiLanguage)
+  if (state.config) state.config.app.uiLanguage = state.uiLanguage
+  rerenderForLanguageChange()
+  queueAutoSave()
+}
+
+const bindAutoSave = () => {
+  Object.keys(configFields).forEach((elementId) => {
+    const element = document.getElementById(elementId)
+    if (!element) return
+    const eventName = element.tagName === 'SELECT' || element.type === 'checkbox' ? 'change' : 'input'
+    element.addEventListener(eventName, queueAutoSave)
+  })
 }
 
 document.getElementById('selectedLanguage').addEventListener('change', () => {
   syncSeriesOptions()
   renderCharacterWeightEditor()
   renderVisibleLibraryDetails()
+})
+document.getElementById('selectedDeck').addEventListener('change', () => {
+  document.getElementById('selectedNoteType').value = ''
+  previewCurrentDeckIfSelected().catch((error) => setStatus(msg('failPreviewDeck', { message: error.message })))
+})
+document.getElementById('selectedNoteType').addEventListener('change', () => {
+  previewCurrentDeckIfSelected().catch((error) => setStatus(msg('failPreviewDeck', { message: error.message })))
 })
 document.getElementById('selectedSeries').addEventListener('change', () => {
   syncCharacterOptions()
@@ -703,34 +750,64 @@ document.getElementById('selectedSeries').addEventListener('change', () => {
 document.getElementById('selectedCharacter').addEventListener('change', syncModelOptions)
 document.getElementById('selectedModel').addEventListener('change', syncReferenceAudioOptions)
 document.getElementById('selectedReferenceAudio').addEventListener('change', syncEmotionOptions)
-
-document.getElementById('saveAllButton').addEventListener('click', saveConfig)
+document.getElementById('languageToggle').addEventListener('click', () =>
+  toggleLanguage().catch((error) => setStatus(msg('failLanguageToggle', { message: error.message })))
+)
+document.getElementById('saveAllButton').addEventListener('click', () =>
+  saveConfig().catch((error) => setStatus(msg('failSaveConfig', { message: error.message })))
+)
 document.getElementById('demoLogButton').addEventListener('click', writeDemoLog)
-document.getElementById('testAnkiButton').addEventListener('click', () => testAnkiConnection().catch((error) => renderAnkiStatus({ ok: false, error: error.message, url: document.getElementById('ankiConnectUrl').value })))
-document.getElementById('loadDecksButton').addEventListener('click', () => loadAnkiDecks().catch((error) => setStatus(`读取卡组失败：${error.message}`)))
-document.getElementById('previewDeckButton').addEventListener('click', () => previewCurrentDeck().catch((error) => setStatus(`预览卡组失败：${error.message}`)))
-document.getElementById('testGptSovitsButton').addEventListener('click', () => testGptSovitsService().catch((error) => renderGptSovitsStatus({ ok: false, error: error.message, endpoint: document.getElementById('gptApiEndpoint').value })))
-document.getElementById('scanLibraryButton').addEventListener('click', () => scanGptSovitsLibrary().catch((error) => setStatus(`扫描模型库失败：${error.message}`)))
-document.getElementById('saveWeightsButton').addEventListener('click', () => saveCharacterWeights().catch((error) => setStatus(`保存权重失败：${error.message}`)))
-document.getElementById('testAiButton').addEventListener('click', () => testAiService().catch((error) => setStatus(`AI 测试失败：${error.message}`)))
-document.getElementById('planTaskButton').addEventListener('click', () => buildTaskPlan().catch((error) => setStatus(`生成任务计划失败：${error.message}`)))
-document.getElementById('runTaskButton').addEventListener('click', () => runTask().catch((error) => setStatus(`启动任务失败：${error.message}`)))
-document.getElementById('setTaskMaxButton').addEventListener('click', () => setTaskLimitToDeckMax().catch((error) => setStatus(`读取卡组最大值失败：${error.message}`)))
+document.getElementById('testAnkiButton').addEventListener('click', () =>
+  testAnkiConnection().catch((error) => renderAnkiStatus({ ok: false, error: error.message, url: document.getElementById('ankiConnectUrl').value }))
+)
+document.getElementById('loadDecksButton').addEventListener('click', () =>
+  loadAnkiDecks().catch((error) => setStatus(msg('failLoadDecks', { message: error.message })))
+)
+document.getElementById('previewDeckButton').addEventListener('click', () =>
+  previewCurrentDeck().catch((error) => setStatus(msg('failPreviewDeck', { message: error.message })))
+)
+document.getElementById('testGptSovitsButton').addEventListener('click', () =>
+  testGptSovitsService().catch((error) =>
+    renderGptSovitsStatus({ ok: false, error: error.message, endpoint: document.getElementById('gptApiEndpoint').value })
+  )
+)
+document.getElementById('scanLibraryButton').addEventListener('click', () =>
+  scanGptSovitsLibrary().catch((error) => setStatus(msg('failScanLibrary', { message: error.message })))
+)
+document.getElementById('saveWeightsButton').addEventListener('click', () =>
+  saveCharacterWeights().catch((error) => setStatus(msg('failSaveWeights', { message: error.message })))
+)
+document.getElementById('testAiButton').addEventListener('click', () =>
+  testAiService().catch((error) => setStatus(msg('failAiTest', { message: error.message })))
+)
+document.getElementById('planTaskButton').addEventListener('click', () =>
+  buildTaskPlan().catch((error) => setStatus(msg('failBuildPlan', { message: error.message })))
+)
+document.getElementById('runTaskButton').addEventListener('click', () =>
+  runTask().catch((error) => setStatus(msg('failRunTask', { message: error.message })))
+)
+document.getElementById('setTaskMaxButton').addEventListener('click', () =>
+  setTaskLimitToDeckMax().catch((error) => setStatus(msg('failSetDeckTotal', { message: error.message })))
+)
 
 bindTabs()
-await loadBootstrap()
-await testAnkiConnection().catch((error) => {
-  renderAnkiStatus({ ok: false, error: error.message, url: document.getElementById('ankiConnectUrl').value })
-})
+bindAutoSave()
+applyTranslations()
+
+await loadBootstrap().catch((error) => setStatus(msg('failLoadBootstrap', { message: error.message })))
+await testAnkiConnection().catch((error) => renderAnkiStatus({ ok: false, error: error.message, url: document.getElementById('ankiConnectUrl').value }))
 await loadAnkiDecks().catch(() => {
-  document.getElementById('ankiStatusPanel').insertAdjacentHTML('beforeend', ' · 卡组列表加载失败')
+  document.getElementById('ankiStatusPanel').insertAdjacentHTML('beforeend', ` | ${escapeHtml(msg('deckListLoadFailed'))}`)
 })
-await scanGptSovitsLibrary().catch((error) => {
-  document.getElementById('gptSovitsStatusPanel').innerHTML = `<span class="pill danger">扫描失败</span> ${escapeHtml(error.message)}`
-})
-await fetchJson('/api/ai/status').then(renderAiStatus).catch(() => {
-  renderAiStatus({ ok: false, error: '无法读取 AI 状态' })
-})
+await previewCurrentDeckIfSelected().catch(() => {})
+if (document.getElementById('gptRootDir').value) {
+  await scanGptSovitsLibrary().catch((error) => {
+    document.getElementById('gptSovitsStatusPanel').innerHTML = `<span class="pill danger">${escapeHtml(msg('libraryScanFailed'))}</span> ${escapeHtml(error.message)}`
+  })
+}
+await fetchJson('/api/ai/status')
+  .then(renderAiStatus)
+  .catch(() => renderAiStatus({ ok: false, error: msg('aiStatusReadFailed') }))
 await refreshTaskStatus().catch(() => {})
 await refreshLogs()
 setInterval(refreshLogs, 1500)

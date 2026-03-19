@@ -1,9 +1,10 @@
 import { mkdirSync, existsSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { defaultConfig } from '../config/default-config'
+import { normalizeAppConfig } from './anki-mapping-service'
 import { toJson } from '../lib/json'
 import { resolveProjectPath } from '../lib/paths'
-import type { AppConfig } from '../types/config'
+import type { AppConfig, DeepPartial } from '../types/config'
 
 const dataDirectory = resolveProjectPath('data')
 const configPath = resolveProjectPath('data', 'config.json')
@@ -50,14 +51,14 @@ export const loadConfig = async (): Promise<AppConfig> => {
   await ensureConfigFile()
 
   const content = await readFile(configPath, 'utf-8')
-  const parsed = JSON.parse(content) as Partial<AppConfig>
+  const parsed = JSON.parse(content) as DeepPartial<AppConfig>
 
-  return deepMerge(defaultConfig, parsed)
+  return normalizeAppConfig(deepMerge(defaultConfig, parsed))
 }
 
-export const saveConfig = async (nextConfig: Partial<AppConfig>) => {
+export const saveConfig = async (nextConfig: DeepPartial<AppConfig>) => {
   const currentConfig = await loadConfig()
-  const mergedConfig = deepMerge(currentConfig, nextConfig)
+  const mergedConfig = normalizeAppConfig(deepMerge(currentConfig, nextConfig))
 
   await writeFile(configPath, toJson(mergedConfig), 'utf-8')
 

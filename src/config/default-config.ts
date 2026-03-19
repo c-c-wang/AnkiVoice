@@ -4,12 +4,18 @@ export const defaultConfig: AppConfig = {
   app: {
     host: '0.0.0.0',
     port: 3000,
-    projectName: 'AnkiVoice'
+    projectName: 'AnkiVoice',
+    uiLanguage: 'zh-CN'
   },
   anki: {
     ankiConnectUrl: 'http://127.0.0.1:8765',
     selectedDeck: '',
     selectedNoteType: '',
+    mappingMode: 'generic-single',
+    genericSourceField: '',
+    genericTargetField: '',
+    genericSourceFieldPrefix: '',
+    genericTargetFieldPrefix: '',
     jlptSourceFieldPrefix: 'Example',
     jlptTargetFieldPrefix: 'Audio',
     greenBookSourceField: 'example_en',
@@ -17,7 +23,7 @@ export const defaultConfig: AppConfig = {
     overwriteExistingAudio: true
   },
   gptSovits: {
-    rootDir: 'F:/Tools/GPT-SoVITS',
+    rootDir: '',
     apiEndpoint: 'http://127.0.0.1:9880/tts',
     fallbackCliEnabled: true,
     textLanguage: 'ja',
@@ -32,8 +38,10 @@ export const defaultConfig: AppConfig = {
     apiBaseUrl: 'https://api.siliconflow.cn/v1',
     apiKey: '',
     model: process.env.SILICONFLOW_MODEL || 'deepseek-ai/DeepSeek-V3.2',
-    rolePrompt: '请根据例句内容、语言和角色库，选择最适合的角色语音模型。',
-    referencePrompt: '请根据例句语气、情绪和内容，从候选参考音频中选择最适合的一个。'
+    rolePrompt:
+      'Pick the most suitable character voice for the source text using language, tone, and available library metadata. Prefer stable choices over novelty.',
+    referencePrompt:
+      'Pick the most suitable reference audio for the source text using tone, emotion, and content. Prefer references that best match delivery.'
   },
   voiceLibrary: {
     selectedLanguage: '',

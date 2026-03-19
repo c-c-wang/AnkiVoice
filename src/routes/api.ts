@@ -165,7 +165,8 @@ export const apiRoutes = new Elysia({ prefix: '/api' })
             t.Object({
               host: t.Optional(t.String()),
               port: t.Optional(t.Number()),
-              projectName: t.Optional(t.String())
+              projectName: t.Optional(t.String()),
+              uiLanguage: t.Optional(t.Union([t.Literal('zh-CN'), t.Literal('en')]))
             })
           ),
           anki: t.Optional(
@@ -173,6 +174,11 @@ export const apiRoutes = new Elysia({ prefix: '/api' })
               ankiConnectUrl: t.Optional(t.String()),
               selectedDeck: t.Optional(t.String()),
               selectedNoteType: t.Optional(t.String()),
+              mappingMode: t.Optional(t.String()),
+              genericSourceField: t.Optional(t.String()),
+              genericTargetField: t.Optional(t.String()),
+              genericSourceFieldPrefix: t.Optional(t.String()),
+              genericTargetFieldPrefix: t.Optional(t.String()),
               jlptSourceFieldPrefix: t.Optional(t.String()),
               jlptTargetFieldPrefix: t.Optional(t.String()),
               greenBookSourceField: t.Optional(t.String()),
