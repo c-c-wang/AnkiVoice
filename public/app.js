@@ -5,6 +5,7 @@ const state = {
   config: null,
   meta: null,
   uiLanguage: 'zh-CN',
+  theme: 'dark',
   isSaving: false,
   logs: [],
   anki: { status: null, decks: [], preview: null },
@@ -65,6 +66,44 @@ const msg = (key, values = {}) => {
 
 const staticText = (key) => translations[state.uiLanguage]?.static?.[key] ?? translations['zh-CN'].static[key] ?? key
 const placeholderText = (key) => translations[state.uiLanguage]?.placeholders?.[key] ?? translations['zh-CN'].placeholders[key] ?? ''
+const themeStorageKey = 'anki-voice-theme'
+
+const resolveInitialTheme = () => {
+  try {
+    const savedTheme = window.localStorage.getItem(themeStorageKey)
+    if (savedTheme === 'light' || savedTheme === 'dark') {
+      return savedTheme
+    }
+  } catch {}
+
+  return window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
+}
+
+const applyTheme = () => {
+  document.documentElement.dataset.theme = state.theme
+  const toggle = document.getElementById('themeToggle')
+  if (toggle) {
+    toggle.dataset.theme = state.theme
+    toggle.setAttribute('aria-pressed', String(state.theme === 'dark'))
+    toggle.setAttribute('title', state.theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme')
+    const icon = toggle.querySelector('.theme-toggle-icon')
+    if (icon) icon.textContent = state.theme === 'dark' ? '☾' : '☼'
+  }
+
+  try {
+    window.localStorage.setItem(themeStorageKey, state.theme)
+  } catch {}
+}
+
+const initializeTheme = () => {
+  state.theme = resolveInitialTheme()
+  applyTheme()
+}
+
+const toggleTheme = () => {
+  state.theme = state.theme === 'dark' ? 'light' : 'dark'
+  applyTheme()
+}
 
 const setStatus = (text) => {
   document.getElementById('statusText').textContent = text
@@ -77,6 +116,193 @@ const fetchJson = async (url, options) => {
     throw new Error(payload.error || `Request failed: ${response.status}`)
   }
   return payload
+}
+
+const logLevelOrder = ['ERROR', 'WARN', 'INFO', 'DEBUG', 'OTHER']
+
+const getLogCopy = () =>
+  state.uiLanguage === 'zh-CN'
+    ? {
+        total: '总日志',
+        error: '错误',
+        warn: '警告',
+        info: '信息',
+        debug: '调试',
+        other: '其他',
+        unknownTime: '未知时间'
+      }
+    : {
+        total: 'Total Logs',
+        error: 'Errors',
+        warn: 'Warnings',
+        info: 'Info',
+        debug: 'Debug',
+        other: 'Other',
+        unknownTime: 'Unknown time'
+      }
+
+const normalizeLogLevel = (level) => {
+  const normalized = String(level || 'OTHER').toUpperCase()
+  return logLevelOrder.includes(normalized) ? normalized : 'OTHER'
+}
+
+const splitLogMessageAndContext = (value) => {
+  const trimmed = String(value || '').trim()
+  if (!trimmed) {
+    return { message: '', context: null }
+  }
+
+  let start = trimmed.lastIndexOf(' {')
+  while (start >= 0) {
+    const candidate = trimmed.slice(start + 1).trim()
+    try {
+      return {
+        message: trimmed.slice(0, start).trim(),
+        context: JSON.parse(candidate)
+      }
+    } catch {
+      start = trimmed.lastIndexOf(' {', start - 1)
+    }
+  }
+
+  return { message: trimmed, context: null }
+}
+
+const parseLogLine = (line) => {
+  const match = String(line || '').match(/^\[([^\]]+)\] \[([^\]]+)\]\s*(.*)$/)
+  if (!match) {
+    return {
+      level: 'OTHER',
+      timestamp: '',
+      message: String(line || '').trim(),
+      context: null,
+      raw: String(line || '')
+    }
+  }
+
+  const [, timestamp, level, remainder] = match
+  const { message, context } = splitLogMessageAndContext(remainder)
+
+  return {
+    level: normalizeLogLevel(level),
+    timestamp,
+    message,
+    context,
+    raw: String(line || '')
+  }
+}
+
+const formatLogTimestamp = (timestamp) => {
+  if (!timestamp) {
+    return getLogCopy().unknownTime
+  }
+
+  const parsed = new Date(timestamp)
+  if (Number.isNaN(parsed.getTime())) {
+    return timestamp
+  }
+
+  return parsed.toLocaleString(state.uiLanguage === 'zh-CN' ? 'zh-CN' : 'en-US', {
+    hour12: false,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit'
+  })
+}
+
+const formatLogLevelLabel = (level) => {
+  const copy = getLogCopy()
+  switch (normalizeLogLevel(level)) {
+    case 'ERROR':
+      return copy.error
+    case 'WARN':
+      return copy.warn
+    case 'INFO':
+      return copy.info
+    case 'DEBUG':
+      return copy.debug
+    default:
+      return copy.other
+  }
+}
+
+const getLogSortValue = (entry) => {
+  const parsed = entry.timestamp ? new Date(entry.timestamp).getTime() : Number.NaN
+  return Number.isNaN(parsed) ? 0 : parsed
+}
+
+const renderLogContext = (context) => {
+  if (!context || typeof context !== 'object' || Array.isArray(context)) {
+    return ''
+  }
+
+  const entries = Object.entries(context)
+  if (!entries.length) {
+    return ''
+  }
+
+  return `<div class="log-entry-context">${entries
+    .map(
+      ([key, value]) => `<div class="log-context-item"><span class="log-context-key">${escapeHtml(key)}</span><strong class="log-context-value">${escapeHtml(
+        typeof value === 'string' ? value : JSON.stringify(value)
+      )}</strong></div>`
+    )
+    .join('')}</div>`
+}
+
+const renderLogs = () => {
+  const summaryElement = document.getElementById('logSummary')
+  const categoriesElement = document.getElementById('logCategories')
+  const viewerElement = document.getElementById('logViewer')
+  const parsedLogs = state.logs.map(parseLogLine)
+  const sortedLogs = [...parsedLogs].sort((left, right) => getLogSortValue(right) - getLogSortValue(left))
+  const counts = parsedLogs.reduce(
+    (result, entry) => {
+      result[entry.level] = (result[entry.level] || 0) + 1
+      return result
+    },
+    { ERROR: 0, WARN: 0, INFO: 0, DEBUG: 0, OTHER: 0 }
+  )
+
+  summaryElement.innerHTML = [
+    [getLogCopy().total, parsedLogs.length],
+    [formatLogLevelLabel('ERROR'), counts.ERROR],
+    [formatLogLevelLabel('WARN'), counts.WARN],
+    [formatLogLevelLabel('INFO'), counts.INFO]
+  ]
+    .map(
+      ([label, value]) =>
+        `<article class="summary-card"><span class="muted">${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></article>`
+    )
+    .join('')
+
+  categoriesElement.innerHTML = logLevelOrder
+    .filter((level) => counts[level] > 0)
+    .map((level) => {
+      const pillClass = level === 'ERROR' ? 'danger' : level === 'INFO' ? 'success' : ''
+      return `<span class="pill ${pillClass}">${escapeHtml(formatLogLevelLabel(level))} · ${escapeHtml(counts[level])}</span>`
+    })
+    .join('')
+
+  if (!sortedLogs.length) {
+    viewerElement.innerHTML = `<div class="log-empty-state">${escapeHtml(msg('logsEmpty'))}</div>`
+    return
+  }
+
+  viewerElement.innerHTML = `<section class="log-group">${sortedLogs
+    .map((entry) => {
+      const pillClass = entry.level === 'ERROR' ? 'danger' : entry.level === 'INFO' ? 'success' : ''
+
+      return `<article class="log-entry level-${entry.level.toLowerCase()}"><div class="log-entry-head"><div class="log-entry-meta"><span class="pill ${pillClass}">${escapeHtml(
+        formatLogLevelLabel(entry.level)
+      )}</span><span class="log-timestamp">${escapeHtml(formatLogTimestamp(entry.timestamp))}</span></div></div><div class="log-entry-message">${escapeHtml(
+        entry.message || entry.raw || '-'
+      )}</div>${renderLogContext(entry.context)}</article>`
+    })
+    .join('')}</section>`
 }
 
 const getValueAtPath = (source, path) => path.reduce((current, key) => current?.[key], source)
@@ -95,33 +321,79 @@ const applyTranslations = () => {
   const toggle = document.getElementById('languageToggle')
   toggle.dataset.lang = state.uiLanguage
   toggle.setAttribute('aria-label', msg('languageToggleAria'))
+  const languageTooltip = toggle.querySelector('.nav-tooltip')
+  if (languageTooltip) {
+    languageTooltip.textContent = msg('languageToggleAria')
+  }
 
   document.querySelectorAll('[data-i18n]').forEach((element) => {
-    element.innerHTML = staticText(element.dataset.i18n)
+    const key = element.dataset.i18n
+    element.innerHTML = translations[state.uiLanguage]?.static?.[key] ?? translations['zh-CN'].static[key] ?? msg(key)
   })
   document.querySelectorAll('[data-i18n-placeholder]').forEach((element) => {
     element.setAttribute('placeholder', placeholderText(element.dataset.i18nPlaceholder))
   })
 }
 
-const bindTabs = () => {
-  document.querySelectorAll('.tab').forEach((button) => {
-    button.addEventListener('click', () => {
-      document.querySelectorAll('.tab').forEach((item) => item.classList.remove('active'))
-      document.querySelectorAll('.panel').forEach((panel) => panel.classList.remove('active'))
-      button.classList.add('active')
-      document.getElementById(button.dataset.tab).classList.add('active')
+const routePageMap = {
+  '/': 'anki',
+  '/anki': 'anki',
+  '/models': 'models',
+  '/tasks': 'tasks',
+  '/logs': 'logs'
+}
+
+const resolveCurrentPage = () => routePageMap[window.location.pathname] || 'anki'
+
+const applyPageRoute = () => {
+  const currentPage = resolveCurrentPage()
+
+  document.querySelectorAll('.page-view').forEach((page) => {
+    page.classList.toggle('is-active', page.dataset.page === currentPage)
+  })
+
+  document.querySelectorAll('[data-page-link]').forEach((link) => {
+    const isActive = link.dataset.pageLink === currentPage
+    link.classList.toggle('is-active', isActive)
+    if (isActive) {
+      link.setAttribute('aria-current', 'page')
+    } else {
+      link.removeAttribute('aria-current')
+    }
+  })
+}
+
+const bindPageNavigation = () => {
+  applyPageRoute()
+
+  window.addEventListener('popstate', applyPageRoute)
+
+  document.querySelectorAll('[data-page-link]').forEach((link) => {
+    link.addEventListener('click', (event) => {
+      const href = link.getAttribute('href')
+      if (!href || href === window.location.pathname) {
+        event.preventDefault()
+        return
+      }
+
+      event.preventDefault()
+      window.history.pushState({}, '', href)
+      window.scrollTo({ top: 0, behavior: 'auto' })
+      applyPageRoute()
     })
   })
 }
 
 const renderMeta = (meta) => {
   state.meta = meta
-  const panels = ['panelOverview', 'panelAnki', 'panelModels', 'panelTasks', 'panelAi', 'panelLogs', 'panelSettings']
+  const panels = ['panelAnki', 'panelModels', 'panelTasks', 'panelLogs']
     .map((key) => msg(key))
     .join(', ')
 
-  document.getElementById('metaInfo').innerHTML = [
+  const element = document.getElementById('metaInfo')
+  if (!element) return
+
+  element.innerHTML = [
     [msg('metaConfigFile'), meta.configPath],
     [msg('metaLogFile'), meta.logPath],
     [msg('metaPanels'), panels]
@@ -321,13 +593,13 @@ const renderCharacterWeightEditor = () => {
   summary.textContent = msg('weightEditorSummary', { count: characters.length })
   container.innerHTML = characters
     .map(
-      (character) => `<div class="weight-row"><div class="weight-meta"><strong>${escapeHtml(character.name)}</strong><span class="muted">${escapeHtml(
+      (character) => `<article class="weight-card"><div class="weight-meta"><strong>${escapeHtml(character.name)}</strong><span class="muted">${escapeHtml(
         msg('weightEditorMeta', { series: character.series, models: character.models.length, references: character.referenceAudios.length })
       )}</span></div><div class="weight-actions"><button class="secondary preview-audio-button" data-preview-key="${escapeHtml(
         character.referenceAudios[0]?.key || ''
       )}" ${character.referenceAudios[0] ? '' : 'disabled'}>${escapeHtml(msg('previewDefaultAudio'))}</button><input class="weight-input" type="number" min="0" step="0.1" value="${escapeHtml(
         getCharacterWeightValue(character.key)
-      )}" data-weight-key="${escapeHtml(character.key)}" /></div></div>`
+      )}" data-weight-key="${escapeHtml(character.key)}" /></div></article>`
     )
     .join('')
 
@@ -453,13 +725,18 @@ const renderVisibleLibraryDetails = () => {
 const renderGptLibrary = (library) => {
   state.gptSovits.library = library
   document.getElementById('gptLibrarySummary').innerHTML = [
-    `${msg('librarySummaryScanned')}: <strong>${escapeHtml(library.characterVoiceRoot)}</strong>`,
-    `${msg('librarySummaryLanguages')}: <strong>${escapeHtml(library.stats.languageCount)}</strong>`,
-    `${msg('librarySummarySeries')}: <strong>${escapeHtml(library.stats.seriesCount)}</strong>`,
-    `${msg('librarySummaryCharacters')}: <strong>${escapeHtml(library.stats.characterCount)}</strong>`,
-    `${msg('librarySummaryModels')}: <strong>${escapeHtml(library.stats.modelCount)}</strong>`,
-    `${msg('librarySummaryReferences')}: <strong>${escapeHtml(library.stats.referenceAudioCount)}</strong>`
-  ].join(' | ')
+    [msg('librarySummaryLanguages'), library.stats.languageCount],
+    [msg('librarySummarySeries'), library.stats.seriesCount],
+    [msg('librarySummaryCharacters'), library.stats.characterCount],
+    [msg('librarySummaryModels'), library.stats.modelCount],
+    [msg('librarySummaryReferences'), library.stats.referenceAudioCount],
+    [msg('librarySummaryScanned'), library.characterVoiceRoot]
+  ]
+    .map(
+      ([label, value]) =>
+        `<article class="summary-card"><span class="muted">${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></article>`
+    )
+    .join('')
   document.getElementById('gptLibraryWarnings').innerHTML = library.warnings.length
     ? library.warnings.slice(0, 10).map((warning) => `<span class="pill">${escapeHtml(warning)}</span>`).join('')
     : `<span class="pill success">${escapeHtml(msg('libraryNoWarnings'))}</span>`
@@ -573,7 +850,7 @@ const loadBootstrap = async () => {
 const refreshLogs = async () => {
   const payload = await fetchJson('/api/logs?limit=200')
   state.logs = payload.lines
-  document.getElementById('logViewer').textContent = state.logs.join('\n') || msg('logsEmpty')
+  renderLogs()
 }
 
 const writeDemoLog = async () => {
@@ -711,7 +988,7 @@ const rerenderForLanguageChange = () => {
   if (state.ai.status) renderAiStatus(state.ai.status)
   if (state.task.status) renderTaskStatus(state.task.status)
   if (state.task.plan) renderTaskPlan(state.task.plan)
-  document.getElementById('logViewer').textContent = state.logs.join('\n') || msg('logsEmpty')
+  renderLogs()
 }
 
 const toggleLanguage = async () => {
@@ -753,6 +1030,7 @@ document.getElementById('selectedReferenceAudio').addEventListener('change', syn
 document.getElementById('languageToggle').addEventListener('click', () =>
   toggleLanguage().catch((error) => setStatus(msg('failLanguageToggle', { message: error.message })))
 )
+document.getElementById('themeToggle').addEventListener('click', toggleTheme)
 document.getElementById('saveAllButton').addEventListener('click', () =>
   saveConfig().catch((error) => setStatus(msg('failSaveConfig', { message: error.message })))
 )
@@ -790,7 +1068,8 @@ document.getElementById('setTaskMaxButton').addEventListener('click', () =>
   setTaskLimitToDeckMax().catch((error) => setStatus(msg('failSetDeckTotal', { message: error.message })))
 )
 
-bindTabs()
+initializeTheme()
+bindPageNavigation()
 bindAutoSave()
 applyTranslations()
 

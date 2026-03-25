@@ -32,6 +32,18 @@ describe('normalizeAppConfig', () => {
     expect(normalized.gptSovits.rootDir).toBe('')
   })
 
+  test('repairs garbled ai prompts back to English defaults', () => {
+    const normalized = normalizeAppConfig({
+      ai: {
+        rolePrompt: '??????????????,?????????????',
+        referencePrompt: '?????????????,?????????????????'
+      }
+    })
+
+    expect(normalized.ai.rolePrompt).toContain('Pick the most suitable character voice')
+    expect(normalized.ai.referencePrompt).toContain('Pick the most suitable reference audio')
+  })
+
   test('preserves backward compatibility for configs without mapping mode', () => {
     const normalized = normalizeAppConfig({
       anki: {

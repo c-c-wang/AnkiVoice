@@ -9,7 +9,7 @@ export const getBootstrapPayload = async () => {
     meta: {
       configPath: getConfigPath(),
       logPath: getLogPath(),
-      tabs: ['overview', 'anki', 'models', 'tasks', 'ai', 'logs', 'settings']
+      tabs: ['anki', 'models', 'ai', 'tasks', 'logs']
     }
   }
 }

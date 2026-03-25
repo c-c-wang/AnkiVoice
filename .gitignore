@@ -17,6 +17,7 @@ anki_tts_env/
 Thumbs.db
 .idea/
 .vscode/
+.superpowers/
 
 template/
 template_en/
@@ -25,3 +26,6 @@ To Do.md
 old todo.md
 *.log
 *.ndjson
+
+openspec/
+.codex/

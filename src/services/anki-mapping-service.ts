@@ -41,11 +41,31 @@ const shouldSkipItem = (targetValue: string, overwriteExistingAudio: boolean) =>
 
 type ResolvedMappingMode = Exclude<AnkiMappingMode, 'legacy-auto'>
 
+const shouldRepairAiPrompt = (value: string) => {
+  const normalized = value.trim()
+  if (!normalized) {
+    return false
+  }
+
+  const placeholderCount = (normalized.match(/[?？�]/g) || []).length
+  const latinCount = (normalized.match(/[A-Za-z]/g) || []).length
+
+  return placeholderCount >= Math.max(6, Math.floor(normalized.length * 0.35)) && latinCount === 0
+}
+
 export const normalizeAppConfig = (partialConfig: DeepPartial<AppConfig>): AppConfig => {
   const mergedConfig = mergeObject(defaultConfig, partialConfig)
 
   if (partialConfig.anki && !('mappingMode' in partialConfig.anki)) {
     mergedConfig.anki.mappingMode = 'legacy-auto'
+  }
+
+  if (shouldRepairAiPrompt(mergedConfig.ai.rolePrompt)) {
+    mergedConfig.ai.rolePrompt = defaultConfig.ai.rolePrompt
+  }
+
+  if (shouldRepairAiPrompt(mergedConfig.ai.referencePrompt)) {
+    mergedConfig.ai.referencePrompt = defaultConfig.ai.referencePrompt
   }
 
   return mergedConfig
